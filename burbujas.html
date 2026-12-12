@@ -208,7 +208,7 @@ function assign(list){const now=performance.now(),P=S.players;
 // puntos que revientan burbujas: manos (modelo de manos), cabeza y pies (modelo de cuerpo)
 // cada punto guarda dónde estaba en la detección anterior: se revienta todo lo que haya en el recorrido
 const prevPts=new Map();
-function mkPt(key,x,y,r,k,now){const pv=prevPts.get(key);const q={x,y,r,k,px:x,py:y};if(pv&&now-pv.t<180&&Math.hypot(pv.x-x,pv.y-y)<H*.45){q.px=pv.x;q.py=pv.y;}prevPts.set(key,{x,y,t:now});return q;}
+function mkPt(key,x,y,r,k,now){const pv=prevPts.get(key);const q={x,y,r,k,px:x,py:y};if(pv&&now-pv.t<200&&Math.hypot(pv.x-x,pv.y-y)<Math.max(W,H)*.6){q.px=pv.x;q.py=pv.y;}prevPts.set(key,{x,y,t:now});return q;}
 function computePts(hands){const now=performance.now(),P=S.players;
  for(const p of P)p.pts=[];
  const hasHands=hands&&hands.length;
@@ -216,12 +216,14 @@ function computePts(hands){const now=performance.now(),P=S.players;
   if(v(0)>.4){const h=scr(lm[0]);p.pts.push(mkPt('h'+p.i,h.x,h.y,Math.max(20,tp*.42),'head',now));}
   for(const f of[31,32])if(v(f)>.4){const h=scr(lm[f]);p.pts.push(mkPt('f'+p.i+f,h.x,h.y,Math.max(16,tp*.3),'foot',now));}
   if(!hasHands)for(const [w,ix] of[[15,19],[16,20]]){if(v(w)<.3)continue;const a=lm[w],b=v(ix)>.2?lm[ix]:a;const h=scr({x:a.x+(b.x-a.x)*.9,y:a.y+(b.y-a.y)*.9});p.pts.push(mkPt('w'+p.i+w,h.x,h.y,Math.max(22,tp*.36),'hand',now));}}
- S.hands=[];const bodies=P.filter(p=>p.present&&p.lm);
+ S.hands=[];const bodies=P.filter(p=>p.present&&p.lm),used=new Set();
  if(hasHands)hands.forEach((hd,i)=>{const L=hd.p.map(scr);const palm={x:(L[0].x+L[5].x+L[9].x+L[13].x+L[17].x)/5,y:(L[0].y+L[5].y+L[9].y+L[13].y+L[17].y)/5};
   const size=Math.hypot(L[0].x-L[9].x,L[0].y-L[9].y);
   // ¿de quién es la mano? de la jugadora con la muñeca más cerca; si no se ve el cuerpo, por el lado de la pantalla
   let owner=-1,bd=1e9;for(const p of P){if(!p.present||!p.lm)continue;for(const w of[15,16]){const W2=scr(p.lm[w]);const d=Math.hypot(W2.x-L[0].x,W2.y-L[0].y);if(d<bd){bd=d;owner=p.i;}}}
-  if(owner<0||bd>H*.35){owner=bodies.length===1&&bd<H*.6?bodies[0].i:(palm.x<W/2?0:1);}
+  if(owner<0||bd>H*.35){// sin cuerpo cerca: si es la misma mano que hace un momento, mantiene la dueña
+   let mk=null,md=Math.max(W,H)*.6;for(const [k,v] of prevPts){if(k[0]!=='m'||k.endsWith('t')||now-v.t>250)continue;const dd=Math.hypot(v.x-palm.x,v.y-palm.y);if(dd<md&&!used.has(k)){md=dd;mk=k;}}
+   owner=mk?+mk[1]:bodies.length===1&&bd<H*.6?bodies[0].i:(palm.x<W/2?0:1);if(mk){used.add(mk);hd.s=mk.slice(2);}}
   const key='m'+owner+(hd.s||i);const r=Math.max(H*.045,size*1.05);
   const pt=mkPt(key,palm.x,palm.y,r,'hand',now);S.players[owner].pts.push(pt);
   const tip=L[8];S.players[owner].pts.push(mkPt(key+'t',tip.x,tip.y,Math.max(H*.025,size*.45),'finger',now));
