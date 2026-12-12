@@ -314,7 +314,8 @@ function onResults(lm){
  const diff=(body.base-sy)/torso,rise=(body.hy[0].sy-sy)/torso;
  if(body.armed&&now-body.lastJump>400&&((diff>.07&&rise>.05)||diff>.15)){doJump();body.lastJump=now;body.armed=false;}
  if(diff>.15){if(!body.highSince)body.highSince=now;else if(now-body.highSince>1500){body.base=sy;body.highSince=0;}}
- else{body.highSince=0;if(diff<.04)body.armed=true;if(Math.abs(diff)<.06)body.base+=(sy-body.base)*.1;else if(diff<0)body.base+=(sy-body.base)*.012;}
+ else{body.highSince=0;if(diff<.04)body.armed=true;const still=Math.abs(rise)<.02;
+  if(Math.abs(diff)<.06)body.base+=(sy-body.base)*.1;else if(diff<0)body.base+=(sy-body.base)*.012;else if(still&&now-body.lastJump>800)body.base+=(sy-body.base)*.1;}
  body.handsUp=vis(15)>.5&&vis(16)>.5&&lm[15].y<lm[0].y&&lm[16].y<lm[0].y;
 }
 function camLoop(){
