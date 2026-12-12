@@ -146,12 +146,40 @@ self.onmessage=async e=>{const m=e.data;
  w.postMessage({type:'init',base:'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14',model:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'});
 });}
 
+// ---- detector en hilo aparte: CUERPO + MANOS (modelo especial de manos, ve palma y dedos) ----
+function makeWorkerDetector2(onRes,status){return new Promise((ok,ko)=>{
+ const code=`self.importScripts=(...urls)=>{for(const u of urls){const x=new XMLHttpRequest();x.open('GET',u,false);x.send();(0,eval)(x.responseText+'\\n//# sourceURL='+u);}};
+let pose=null,hand=null,last=0;
+self.onmessage=async e=>{const m=e.data;
+ if(m.type==='init'){try{const vision=await import(m.base+'/vision_bundle.mjs');const fs=await vision.FilesetResolver.forVisionTasks(m.base+'/wasm');
+   const mk=async(C,model,extra)=>{const o=d=>Object.assign({baseOptions:{modelAssetPath:model,delegate:d},runningMode:'VIDEO'},extra);try{return[await C.createFromOptions(fs,o('GPU')),true];}catch(err){return[await C.createFromOptions(fs,o('CPU')),false];}};
+   let g1,g2;[pose,g1]=await mk(vision.PoseLandmarker,m.pose,{numPoses:3,minPoseDetectionConfidence:.5,minPosePresenceConfidence:.5,minTrackingConfidence:.5});
+   [hand,g2]=await mk(vision.HandLandmarker,m.hand,{numHands:4,minHandDetectionConfidence:.4,minHandPresenceConfidence:.4,minTrackingConfidence:.4});
+   self.postMessage({type:'ready',gpu:g1&&g2});}catch(err){self.postMessage({type:'error',msg:String(err&&err.message||err)});}}
+ else if(m.type==='frame'){let P=[],Hs=[],t0=performance.now();try{let ts=m.ts;if(ts<=last)ts=last+1;last=ts;
+   const r=pose.detectForVideo(m.bmp,ts);P=(r.landmarks||[]).map(l=>l.map(p=>[p.x,p.y,p.visibility?p.visibility:1]));
+   const h=hand.detectForVideo(m.bmp,ts);Hs=(h.landmarks||[]).map((l,i)=>({p:l.map(p=>[p.x,p.y]),s:(h.handednesses&&h.handednesses[i]&&h.handednesses[i][0])?h.handednesses[i][0].categoryName:''}));}catch(err){}
+   try{m.bmp.close();}catch(err){}self.postMessage({type:'res',l:P,h:Hs,ms:performance.now()-t0});}
+};`;
+ let w;try{w=new Worker(URL.createObjectURL(new Blob([code],{type:'text/javascript'})),{type:'module'});}catch(e){return ko(e);}
+ let waiting=false,lastMs=0;const to=setTimeout(()=>{w.terminate();ko(new Error('worker tardó demasiado'));},90000);
+ w.onerror=e=>{clearTimeout(to);ko(new Error('worker: '+(e.message||'error')));};
+ w.onmessage=e=>{const m=e.data;
+  if(m.type==='ready'){clearTimeout(to);ok({worker:true,hands:true,gpu:m.gpu,get ms(){return lastMs},send(v){if(waiting||!v.videoWidth)return;waiting=true;
+    createImageBitmap(v,{resizeWidth:384,resizeHeight:Math.round(384*v.videoHeight/v.videoWidth)}).then(b=>w.postMessage({type:'frame',bmp:b,ts:performance.now()},[b])).catch(()=>{waiting=false;});}});}
+  else if(m.type==='error'){clearTimeout(to);w.terminate();ko(new Error(m.msg));}
+  else if(m.type==='res'){waiting=false;lastMs=m.ms;onRes(m.l.map(l=>l.map(p=>({x:p[0],y:p[1],visibility:p[2]}))),m.h.map(h=>({p:h.p.map(q=>({x:q[0],y:q[1]})),s:h.s})));}
+ };
+ status('Preparando el detector de cuerpo y manos…');
+ w.postMessage({type:'init',base:'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14',pose:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',hand:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'});
+});}
+
 const cv=$('c'),ctx=cv.getContext('2d');let W=0,H=0;
 function resize(){W=cv.width=innerWidth;H=cv.height=innerHeight;}addEventListener('resize',resize);resize();
 const GAME_TIME=60;
 const COL=[{m:'#ff4f8b',l:'#ffb3cb',n:'Rosa',rgb:'255,79,139'},{m:'#3aa6ff',l:'#a8dcff',n:'Celeste',rgb:'58,166,255'}];
 const mkP=i=>({i,score:0,combo:0,lastPop:0,present:false,seen:0,lm:null,x:null,played:false,pts:[],trail:[[],[]]});
-const S={mode:'intro',t:0,time:GAME_TIME,elapsed:0,hold:0,endT:0,spawn:0,cam:true,players:[mkP(0),mkP(1)],mouse:null,best:0};
+const S={hands:[],mode:'intro',t:0,time:GAME_TIME,elapsed:0,hold:0,endT:0,spawn:0,cam:true,players:[mkP(0),mkP(1)],mouse:null,best:0};
 const bubbles=[],parts=[],rings=[];
 
 // ================= SONIDO =================
@@ -177,13 +205,31 @@ function assign(list){const now=performance.now(),P=S.players;
   if(r0&&r1)k=Math.abs(P[0].x-o.x)<=Math.abs(P[1].x-o.x)?0:1;else if(r1&&!r0)k=Math.abs(P[1].x-o.x)<.25?1:0;map[k]=o;}
  P.forEach((p,i)=>{const o=map[i];if(o){p.lm=o.l;p.x=o.x;p.seen=now;p.present=true;}else if(now-p.seen>400){p.present=false;p.lm=null;}});
 }
-// puntos del cuerpo que revientan burbujas
-function bodyPts(p){const lm=p.lm;if(!lm)return[];const q=pinfo(lm),tp=q.torso*vmap.h,out=[];const v=i=>lm[i].visibility==null?1:lm[i].visibility;
- for(const [w,ix] of[[15,19],[16,20]]){if(v(w)<.3)continue;const a=lm[w],b=v(ix)>.2?lm[ix]:a;out.push({...scr({x:a.x+(b.x-a.x)*.9,y:a.y+(b.y-a.y)*.9}),r:Math.max(18,tp*.33),k:'hand',side:w});}
- if(v(0)>.4)out.push({...scr(lm[0]),r:Math.max(18,tp*.42),k:'head'});
- for(const f of[31,32])if(v(f)>.4)out.push({...scr(lm[f]),r:Math.max(14,tp*.28),k:'foot'});
- return out;}
-
+// puntos que revientan burbujas: manos (modelo de manos), cabeza y pies (modelo de cuerpo)
+// cada punto guarda dónde estaba en la detección anterior: se revienta todo lo que haya en el recorrido
+const prevPts=new Map();
+function mkPt(key,x,y,r,k,now){const pv=prevPts.get(key);const q={x,y,r,k,px:x,py:y};if(pv&&now-pv.t<180&&Math.hypot(pv.x-x,pv.y-y)<H*.45){q.px=pv.x;q.py=pv.y;}prevPts.set(key,{x,y,t:now});return q;}
+function computePts(hands){const now=performance.now(),P=S.players;
+ for(const p of P)p.pts=[];
+ const hasHands=hands&&hands.length;
+ for(const p of P){const lm=p.lm;if(!p.present||!lm)continue;const q=pinfo(lm),tp=q.torso*vmap.h;const v=i=>lm[i].visibility==null?1:lm[i].visibility;
+  if(v(0)>.4){const h=scr(lm[0]);p.pts.push(mkPt('h'+p.i,h.x,h.y,Math.max(20,tp*.42),'head',now));}
+  for(const f of[31,32])if(v(f)>.4){const h=scr(lm[f]);p.pts.push(mkPt('f'+p.i+f,h.x,h.y,Math.max(16,tp*.3),'foot',now));}
+  if(!hasHands)for(const [w,ix] of[[15,19],[16,20]]){if(v(w)<.3)continue;const a=lm[w],b=v(ix)>.2?lm[ix]:a;const h=scr({x:a.x+(b.x-a.x)*.9,y:a.y+(b.y-a.y)*.9});p.pts.push(mkPt('w'+p.i+w,h.x,h.y,Math.max(22,tp*.36),'hand',now));}}
+ S.hands=[];
+ if(hasHands)hands.forEach((hd,i)=>{const L=hd.p.map(scr);const palm={x:(L[0].x+L[5].x+L[9].x+L[13].x+L[17].x)/5,y:(L[0].y+L[5].y+L[9].y+L[13].y+L[17].y)/5};
+  const size=Math.hypot(L[0].x-L[9].x,L[0].y-L[9].y);
+  // ¿de quién es la mano? de la jugadora con la muñeca más cerca; si no se ve el cuerpo, por el lado de la pantalla
+  let owner=-1,bd=1e9;for(const p of P){if(!p.present||!p.lm)continue;for(const w of[15,16]){const W2=scr(p.lm[w]);const d=Math.hypot(W2.x-L[0].x,W2.y-L[0].y);if(d<bd){bd=d;owner=p.i;}}}
+  if(owner<0||bd>H*.35){const pres=P.filter(p=>p.present);owner=pres.length===1?pres[0].i:(palm.x<W/2?0:1);}
+  const key='m'+owner+(hd.s||i);const r=Math.max(H*.045,size*1.05);
+  const pt=mkPt(key,palm.x,palm.y,r,'hand',now);S.players[owner].pts.push(pt);
+  const tip=L[8];S.players[owner].pts.push(mkPt(key+'t',tip.x,tip.y,Math.max(H*.025,size*.45),'finger',now));
+  S.hands.push({o:owner,L,palm,r});
+  if(!S.players[owner].present&&S.mode!=='intro'){S.players[owner].seen=now;S.players[owner].present=true;S.players[owner].handOnly=true;}});
+}
+// distancia de un punto (la burbuja) al recorrido de la mano
+function segHit(b,q){const dx=q.x-q.px,dy=q.y-q.py,L2=dx*dx+dy*dy;let t=L2?((b.x-q.px)*dx+(b.y-q.py)*dy)/L2:0;t=Math.max(0,Math.min(1,t));const cx=q.px+dx*t,cy=q.py+dy*t;return(cx-b.x)**2+(cy-b.y)**2<(q.r+b.r)**2;}
 // ================= BURBUJAS =================
 function spawnBubble(type,x,y,r,vx,vy){const R=r||H*(.045+Math.random()*.035);
  type=type||(()=>{const q=Math.random();return q<.07?'gold':q<.12?'rainbow':q<.16?'star':'n';})();
@@ -229,12 +275,11 @@ function endGame(){S.mode='end';S.endT=S.t;sfx.end();$('timer').style.display='n
 
 function update(dt){
  S.t+=dt;updMap();
- for(const p of S.players)p.pts=bodyPts(p);
- if(!pose&&S.mouse&&S.mode!=='intro'){S.players[0].pts=[{x:S.mouse.x,y:S.mouse.y,r:H*.05,k:'hand'}];S.players[0].present=true;}
+ if(!pose&&S.mouse&&S.mode!=='intro'){S.players[0].pts=[mkPt('mouse',S.mouse.x,S.mouse.y,H*.05,'hand',performance.now())];S.players[0].present=true;}
  const anyPresent=S.players.some(p=>p.present);
  $('p2').style.display=(S.players[1].present||S.players[1].played)?'flex':'none';
  // empezar: alguien levanta las manos
- const up=S.players.some(p=>p.present&&p.lm&&handsUpL(p.lm));
+ const up=S.players.some(p=>p.present&&p.lm&&handsUpL(p.lm))||(S.hands||[]).filter(h=>h.palm.y<H*.25).length>=2;
  const canStart=S.mode==='waiting'||(S.mode==='end'&&S.t-S.endT>2.5);
  if(canStart&&up){S.hold+=dt;if(S.hold>.7)startCountdown();}else S.hold=Math.max(0,S.hold-dt*2);
  $('hArc').setAttribute('stroke-dashoffset',276.5*(1-Math.min(1,S.hold/.7)));
@@ -250,7 +295,7 @@ function update(dt){
  // mover burbujas y chequear toques
  for(let i=bubbles.length-1;i>=0;i--){const b=bubbles[i];b.age+=dt;b.x+=(b.vx+Math.sin(b.ph+S.t*1.7)*W*.02)*dt;b.y+=b.vy*dt;if(b.y>H*.85)b.vy=Math.min(b.vy,-H*.1);
   if(b.x<b.r){b.x=b.r;b.vx=Math.abs(b.vx);}if(b.x>W-b.r){b.x=W-b.r;b.vx=-Math.abs(b.vx);}
-  if(b.age>.25&&S.mode!=='countdown'&&S.mode!=='end'){let hit=-1;for(const p of S.players){if(!p.present)continue;for(const q of p.pts){if((q.x-b.x)**2+(q.y-b.y)**2<(q.r+b.r)**2){hit=p.i;break;}}if(hit>=0)break;}
+  if(b.age>.25&&S.mode!=='countdown'&&S.mode!=='end'){let hit=-1;for(const p of S.players){if(!p.present)continue;for(const q of p.pts){if(segHit(b,q)){hit=p.i;break;}}if(hit>=0)break;}
    if(hit>=0){popBubble(b,hit);bubbles.splice(i,1);continue;}}
   if(b.y<-b.r*2)bubbles.splice(i,1);}
  for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=H*.6*dt;p.vx*=1-dt*2;p.life-=dt*1.6;if(p.life<=0)parts.splice(i,1);}
@@ -272,9 +317,12 @@ function render(){
  // jugadoras: esqueleto suave (si no hay cámara) y manos brillantes
  for(const p of S.players){if(!p.present||!p.lm)continue;const c=COL[p.i];
   if(!S.cam||!video){ctx.strokeStyle=`rgba(${c.rgb},.55)`;ctx.lineWidth=H*.025;ctx.lineCap='round';BONES.forEach(([a,b])=>{const A=scr(p.lm[a]),B=scr(p.lm[b]);ctx.beginPath();ctx.moveTo(A.x,A.y);ctx.lineTo(B.x,B.y);ctx.stroke();});const hd=scr(p.lm[0]);ctx.fillStyle=`rgba(${c.rgb},.55)`;ctx.beginPath();ctx.arc(hd.x,hd.y,pinfo(p.lm).torso*vmap.h*.35,0,7);ctx.fill();}
-  for(const q of p.pts){const g=ctx.createRadialGradient(q.x,q.y,0,q.x,q.y,q.r*1.25);g.addColorStop(0,'rgba(255,255,255,.75)');g.addColorStop(.45,`rgba(${c.rgb},.55)`);g.addColorStop(1,`rgba(${c.rgb},0)`);ctx.fillStyle=g;ctx.beginPath();ctx.arc(q.x,q.y,q.r*1.25,0,7);ctx.fill();}
+  for(const q of p.pts){if(q.k==='finger'||(q.k==='hand'&&S.hands&&S.hands.length))continue;const g=ctx.createRadialGradient(q.x,q.y,0,q.x,q.y,q.r*1.25);g.addColorStop(0,'rgba(255,255,255,.75)');g.addColorStop(.45,`rgba(${c.rgb},.55)`);g.addColorStop(1,`rgba(${c.rgb},0)`);ctx.fillStyle=g;ctx.beginPath();ctx.arc(q.x,q.y,q.r*1.25,0,7);ctx.fill();}
   const hd=p.lm[0]?scr(p.lm[0]):null;if(hd&&S.players.filter(x=>x.present).length>1){ctx.font=`800 ${H*.032}px "Baloo 2",sans-serif`;ctx.textAlign='center';ctx.lineWidth=H*.007;ctx.strokeStyle='#2b1d4f';const ty=hd.y-pinfo(p.lm).torso*vmap.h*.7;ctx.strokeText(c.n,hd.x,ty);ctx.fillStyle=c.l;ctx.fillText(c.n,hd.x,ty);}}
  if(!pose&&S.mouse&&S.mode!=='intro'){const g=ctx.createRadialGradient(S.mouse.x,S.mouse.y,0,S.mouse.x,S.mouse.y,H*.06);g.addColorStop(0,'rgba(255,255,255,.8)');g.addColorStop(1,'rgba(255,79,139,0)');ctx.fillStyle=g;ctx.beginPath();ctx.arc(S.mouse.x,S.mouse.y,H*.06,0,7);ctx.fill();}
+ for(const h of S.hands||[]){const c=COL[h.o];const g=ctx.createRadialGradient(h.palm.x,h.palm.y,0,h.palm.x,h.palm.y,h.r*1.4);g.addColorStop(0,'rgba(255,255,255,.85)');g.addColorStop(.4,`rgba(${c.rgb},.55)`);g.addColorStop(1,`rgba(${c.rgb},0)`);ctx.fillStyle=g;ctx.beginPath();ctx.arc(h.palm.x,h.palm.y,h.r*1.4,0,7);ctx.fill();
+  ctx.strokeStyle=`rgba(255,255,255,.7)`;ctx.lineWidth=Math.max(2,h.r*.08);ctx.lineCap='round';for(const f of[[0,1,2,3,4],[0,5,6,7,8],[9,10,11,12],[13,14,15,16],[0,17,18,19,20],[5,9,13,17]]){ctx.beginPath();f.forEach((k,i)=>i?ctx.lineTo(h.L[k].x,h.L[k].y):ctx.moveTo(h.L[k].x,h.L[k].y));ctx.stroke();}
+  for(const k of[4,8,12,16,20]){ctx.fillStyle=c.l;ctx.beginPath();ctx.arc(h.L[k].x,h.L[k].y,Math.max(4,h.r*.14),0,7);ctx.fill();}}
  for(const b of bubbles)drawBubble(b);
  for(const r of rings){ctx.strokeStyle=`rgba(${r.col},${r.life})`;ctx.lineWidth=H*.008*r.life;ctx.beginPath();ctx.arc(r.x,r.y,r.r*(1.6-r.life*.6),0,7);ctx.stroke();}
  for(const p of parts){ctx.globalAlpha=Math.max(0,p.life);ctx.fillStyle=p.col;ctx.beginPath();ctx.arc(p.x,p.y,p.s,0,7);ctx.fill();}ctx.globalAlpha=1;
@@ -285,11 +333,11 @@ function render(){
 
 // ================= DETECCIÓN =================
 let video=null,pose=null,busy=false,fps=0,fpsN=0,fpsT=performance.now(),detInfo='';
-function onList(list){fpsN++;const n=performance.now();if(n-fpsT>1000){fps=Math.round(fpsN*1000/(n-fpsT));fpsN=0;fpsT=n;}assign(list);}
+function onList(list,hands){fpsN++;const n=performance.now();if(n-fpsT>1000){fps=Math.round(fpsN*1000/(n-fpsT));fpsN=0;fpsT=n;}updMap();assign(list);computePts(hands||[]);}
 function camStep(){if(pose&&video&&video.readyState>=2){if(pose.worker)pose.send(video);else if(!busy){busy=true;Promise.resolve(pose.send(video)).catch(()=>{}).finally(()=>{busy=false;});}}}
 function camLoop(){if(video&&video.requestVideoFrameCallback){const f=()=>{camStep();video.requestVideoFrameCallback(f);};video.requestVideoFrameCallback(f);}else{const f=()=>{camStep();requestAnimationFrame(f);};f();}}
 let detP=null,detMsg='Cargando…';
-function preload(){const st=t=>{detMsg=t;};detP=makeWorkerDetector(onList,st).catch(e=>{console.warn(e);return makeDetector(onList,st);});detP.then(d=>{detInfo=d.worker?'rápido':'normal';}).catch(()=>{});}
+function preload(){const st=t=>{detMsg=t;};detP=makeWorkerDetector2(onList,st).catch(e=>{console.warn(e);return makeDetector(onList,st);});detP.then(d=>{detInfo=d.hands?'cuerpo + manos':'solo cuerpo';}).catch(()=>{});}
 preload();
 async function start(){
  const btn=$('btn'),msg=$('msg');btn.disabled=true;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();}catch(e){}
@@ -306,7 +354,7 @@ addEventListener('keydown',e=>{if(e.key==='Enter'&&(S.mode==='waiting'||(S.mode=
 function toggleFs(){try{document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();}catch(e){}}
 $('fs').onclick=toggleFs;
 document.addEventListener('fullscreenchange',()=>{const v=document.fullscreenElement?'none':'block';document.querySelectorAll('.tb').forEach(b=>b.style.display=v);});
-window.__dbg={S,bubbles,onList,assign,get detP(){return detP}};
+window.__dbg={S,bubbles,onList,assign,spawnBubble,get detP(){return detP}};
 let last=performance.now();
 function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;update(dt);render();requestAnimationFrame(frame);}
 requestAnimationFrame(frame);
