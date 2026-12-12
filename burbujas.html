@@ -216,12 +216,12 @@ function computePts(hands){const now=performance.now(),P=S.players;
   if(v(0)>.4){const h=scr(lm[0]);p.pts.push(mkPt('h'+p.i,h.x,h.y,Math.max(20,tp*.42),'head',now));}
   for(const f of[31,32])if(v(f)>.4){const h=scr(lm[f]);p.pts.push(mkPt('f'+p.i+f,h.x,h.y,Math.max(16,tp*.3),'foot',now));}
   if(!hasHands)for(const [w,ix] of[[15,19],[16,20]]){if(v(w)<.3)continue;const a=lm[w],b=v(ix)>.2?lm[ix]:a;const h=scr({x:a.x+(b.x-a.x)*.9,y:a.y+(b.y-a.y)*.9});p.pts.push(mkPt('w'+p.i+w,h.x,h.y,Math.max(22,tp*.36),'hand',now));}}
- S.hands=[];
+ S.hands=[];const bodies=P.filter(p=>p.present&&p.lm);
  if(hasHands)hands.forEach((hd,i)=>{const L=hd.p.map(scr);const palm={x:(L[0].x+L[5].x+L[9].x+L[13].x+L[17].x)/5,y:(L[0].y+L[5].y+L[9].y+L[13].y+L[17].y)/5};
   const size=Math.hypot(L[0].x-L[9].x,L[0].y-L[9].y);
   // ¿de quién es la mano? de la jugadora con la muñeca más cerca; si no se ve el cuerpo, por el lado de la pantalla
   let owner=-1,bd=1e9;for(const p of P){if(!p.present||!p.lm)continue;for(const w of[15,16]){const W2=scr(p.lm[w]);const d=Math.hypot(W2.x-L[0].x,W2.y-L[0].y);if(d<bd){bd=d;owner=p.i;}}}
-  if(owner<0||bd>H*.35){const pres=P.filter(p=>p.present);owner=pres.length===1?pres[0].i:(palm.x<W/2?0:1);}
+  if(owner<0||bd>H*.35){owner=bodies.length===1&&bd<H*.6?bodies[0].i:(palm.x<W/2?0:1);}
   const key='m'+owner+(hd.s||i);const r=Math.max(H*.045,size*1.05);
   const pt=mkPt(key,palm.x,palm.y,r,'hand',now);S.players[owner].pts.push(pt);
   const tip=L[8];S.players[owner].pts.push(mkPt(key+'t',tip.x,tip.y,Math.max(H*.025,size*.45),'finger',now));
@@ -275,7 +275,7 @@ function endGame(){S.mode='end';S.endT=S.t;sfx.end();$('timer').style.display='n
 
 function update(dt){
  S.t+=dt;updMap();
- if(!pose&&S.mouse&&S.mode!=='intro'){S.players[0].pts=[mkPt('mouse',S.mouse.x,S.mouse.y,H*.05,'hand',performance.now())];S.players[0].present=true;}
+ if(!pose&&S.mouse&&S.mode!=='intro'&&performance.now()-S.mouse.t<3000){S.players[0].mpt=mkPt('mouse',S.mouse.x,S.mouse.y,H*.05,'hand',performance.now());S.players[0].present=true;}else S.players[0].mpt=null;
  const anyPresent=S.players.some(p=>p.present);
  $('p2').style.display=(S.players[1].present||S.players[1].played)?'flex':'none';
  // empezar: alguien levanta las manos
@@ -295,7 +295,7 @@ function update(dt){
  // mover burbujas y chequear toques
  for(let i=bubbles.length-1;i>=0;i--){const b=bubbles[i];b.age+=dt;b.x+=(b.vx+Math.sin(b.ph+S.t*1.7)*W*.02)*dt;b.y+=b.vy*dt;if(b.y>H*.85)b.vy=Math.min(b.vy,-H*.1);
   if(b.x<b.r){b.x=b.r;b.vx=Math.abs(b.vx);}if(b.x>W-b.r){b.x=W-b.r;b.vx=-Math.abs(b.vx);}
-  if(b.age>.25&&S.mode!=='countdown'&&S.mode!=='end'){let hit=-1;for(const p of S.players){if(!p.present)continue;for(const q of p.pts){if(segHit(b,q)){hit=p.i;break;}}if(hit>=0)break;}
+  if(b.age>.25&&S.mode!=='countdown'&&S.mode!=='end'){let hit=-1;for(const p of S.players){if(!p.present)continue;for(const q of p.mpt?p.pts.concat([p.mpt]):p.pts){if(segHit(b,q)){hit=p.i;break;}}if(hit>=0)break;}
    if(hit>=0){popBubble(b,hit);bubbles.splice(i,1);continue;}}
   if(b.y<-b.r*2)bubbles.splice(i,1);}
  for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=H*.6*dt;p.vx*=1-dt*2;p.life-=dt*1.6;if(p.life<=0)parts.splice(i,1);}
@@ -349,7 +349,7 @@ async function start(){
  $('intro').style.display='none';document.activeElement&&document.activeElement.blur();S.mode='waiting';camLoop();}
 $('btn').onclick=start;
 $('kb').onclick=()=>{$('kb').blur();try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();}catch(e){}$('intro').style.display='none';S.mode='waiting';};
-addEventListener('mousemove',e=>{S.mouse={x:e.clientX,y:e.clientY};});
+addEventListener('mousemove',e=>{S.mouse={x:e.clientX,y:e.clientY,t:performance.now()};});
 addEventListener('keydown',e=>{if(e.key==='Enter'&&(S.mode==='waiting'||(S.mode==='end'&&S.t-S.endT>1)))startCountdown();else if(e.key==='f')toggleFs();});
 function toggleFs(){try{document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();}catch(e){}}
 $('fs').onclick=toggleFs;
