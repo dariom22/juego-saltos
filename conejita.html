@@ -316,11 +316,11 @@ async function start(){
  const t0=Date.now(),iv=setInterval(()=>{msg.textContent=detMsg+' '+Math.round((Date.now()-t0)/1000)+' s (la primera vez puede tardar hasta un minuto)';},500);
  try{pose=await detP;clearInterval(iv);}
  catch(e){clearInterval(iv);detP=null;preload();msg.style.color='#c0392b';msg.textContent='No cargó el detector. Error: '+e.message;btn.disabled=false;btn.textContent='Reintentar';$('kb').style.display='inline-block';return;}
- $('intro').style.display='none';S.mode='waiting';camLoop();
+ $('intro').style.display='none';document.activeElement&&document.activeElement.blur();S.mode='waiting';camLoop();
 }
 $('btn').onclick=start;
 const kb=document.createElement('button');kb.id='kb';kb.textContent='Jugar con teclado';kb.style.cssText='display:none;margin:8px auto 0;font:bold 16px sans-serif;border:0;background:#eee;border-radius:12px;padding:8px 16px;cursor:pointer';$('card').appendChild(kb);
-kb.onclick=()=>{try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();}catch(e){}$('intro').style.display='none';S.mode='waiting';};
+kb.onclick=()=>{kb.blur();if(S.mode!=='intro')return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();}catch(e){}$('intro').style.display='none';S.mode='waiting';};
 
 addEventListener('keydown',e=>{
  if(S.mode==='intro')return;
