@@ -489,7 +489,8 @@ document.addEventListener('fullscreenchange',()=>{const v=document.fullscreenEle
 let detP=null,detMsg='Cargando…';
 // ---- detector en un hilo aparte (worker): no compite con el dibujo del juego ----
 function makeWorkerDetector(onList,status){return new Promise((ok,ko)=>{
- const code=`let lmk=null,last=0;
+ const code=`self.importScripts=(...urls)=>{for(const u of urls){const x=new XMLHttpRequest();x.open('GET',u,false);x.send();(0,eval)(x.responseText+'\\n//# sourceURL='+u);}};
+let lmk=null,last=0;
 self.onmessage=async e=>{const m=e.data;
  if(m.type==='init'){try{const vision=await import(m.base+'/vision_bundle.mjs');const fs=await vision.FilesetResolver.forVisionTasks(m.base+'/wasm');
    const opt=d=>({baseOptions:{modelAssetPath:m.model,delegate:d},runningMode:'VIDEO',numPoses:3,minPoseDetectionConfidence:.5,minPosePresenceConfidence:.5,minTrackingConfidence:.5});
