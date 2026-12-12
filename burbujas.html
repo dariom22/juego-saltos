@@ -222,11 +222,11 @@ function computePts(hands){const now=performance.now(),P=S.players;
   // ¿de quién es la mano? de la jugadora con la muñeca más cerca; si no se ve el cuerpo, por el lado de la pantalla
   let owner=-1,bd=1e9;for(const p of P){if(!p.present||!p.lm)continue;for(const w of[15,16]){const W2=scr(p.lm[w]);const d=Math.hypot(W2.x-L[0].x,W2.y-L[0].y);if(d<bd){bd=d;owner=p.i;}}}
   if(owner<0||bd>H*.35){// sin cuerpo cerca: si es la misma mano que hace un momento, mantiene la dueña
-   let mk=null,md=Math.max(W,H)*.6;for(const [k,v] of prevPts){if(k[0]!=='m'||k.endsWith('t')||now-v.t>250)continue;const dd=Math.hypot(v.x-palm.x,v.y-palm.y);if(dd<md&&!used.has(k)){md=dd;mk=k;}}
+   let mk=null,md=Math.max(W,H)*.6;for(const [k,v] of prevPts){if(k[0]!=='m'||k.endsWith('#')||now-v.t>250)continue;const dd=Math.hypot(v.x-palm.x,v.y-palm.y);if(dd<md&&!used.has(k)){md=dd;mk=k;}}
    owner=mk?+mk[1]:bodies.length===1&&bd<H*.6?bodies[0].i:(palm.x<W/2?0:1);if(mk){used.add(mk);hd.s=mk.slice(2);}}
   const key='m'+owner+(hd.s||i);const r=Math.max(H*.045,size*1.05);
   const pt=mkPt(key,palm.x,palm.y,r,'hand',now);S.players[owner].pts.push(pt);
-  const tip=L[8];S.players[owner].pts.push(mkPt(key+'t',tip.x,tip.y,Math.max(H*.025,size*.45),'finger',now));
+  const tip=L[8];S.players[owner].pts.push(mkPt(key+'#',tip.x,tip.y,Math.max(H*.025,size*.45),'finger',now));
   S.hands.push({o:owner,L,palm,r});
   if(!S.players[owner].present&&S.mode!=='intro'){S.players[owner].seen=now;S.players[owner].present=true;S.players[owner].handOnly=true;}});
 }
