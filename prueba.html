@@ -188,7 +188,7 @@ draw();
 let detP=null,detMsg='Cargando…';
 function preload(){detP=makeDetector(l=>onResults(pickPerson(l)),t=>{detMsg=t;});detP.catch(()=>{});}
 preload();
-window.__dbg={onResults,track,get detP(){return detP}};
+window.__dbg={onResults,track,pickPerson,get detP(){return detP}};
 $('go').onclick=async()=>{
  try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();}catch(e){}
  $('msg').style.color='#fff';$('msg').textContent='Prendiendo la cámara…';
