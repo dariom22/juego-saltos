@@ -129,7 +129,7 @@ function onMove(m){
 let video=null,pose=null,busy=false,lm=null;
 const hist=[];let cooldown=0,ev=null;
 const sens=id=>Number($(id).value);
-function thr(){return{side:.75-sens('sSide')*.06,fb:.22-sens('sFB')*.018,up:.30-sens('sUp')*.025};}
+function thr(){return{side:.75-sens('sSide')*.06,fb:.22-sens('sFB')*.018,up:.245-sens('sUp')*.025};}
 let fpsN=0,fps=0,fpsT=performance.now();
 function avg(a,k){return a.reduce((s,o)=>s+o[k],0)/a.length;}
 function onResults(l){
@@ -139,10 +139,10 @@ function onResults(l){
  if(!lm){hist.length=0;ev=null;return;}
  const P=pinfo(lm);
  const f={t:now,mx:1-P.sx,sy:P.sy,sc:P.torso,hips:P.hips};
- hist.push(f);while(hist.length&&now-hist[0].t>1500)hist.shift();
+ hist.push(f);while(hist.length&&now-hist[0].t>1800)hist.shift();
  const T=thr();
- // estado "quieto" de referencia: promedio de los cuadros de hace 0.3–0.6 s
- const ref=hist.filter(h=>now-h.t>300&&now-h.t<600);
+ // referencia: cómo estaba parada ANTES de agacharse (hace 0.45–0.9 s)
+ const ref=hist.filter(h=>now-h.t>450&&now-h.t<900);
  if(ref.length<3)return;
  const r={mx:avg(ref,'mx'),sy:avg(ref,'sy'),sc:avg(ref,'sc')};
  const upS=Math.max(0,(r.sy-f.sy)/r.sc)/T.up, sideS=Math.abs(f.mx-r.mx)/r.sc/T.side;
