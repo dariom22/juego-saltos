@@ -221,7 +221,7 @@ const sunSp=new THREE.Sprite(new THREE.SpriteMaterial({map:sunTex,fog:false,tran
 
 // ================= MATERIALES =================
 const M=(c,o)=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.6},o||{}));
-const mats={white:M('#ffffff',{roughness:.55}),pink:M('#ffb3cb'),hot:M('#ff3f83',{roughness:.4}),ink:M('#2b1d3f',{roughness:.3}),gold:M('#ffcb1f',{metalness:.85,roughness:.22,emissive:'#5a3a00',emissiveIntensity:.35}),star:M('#ffe14a',{emissive:'#ffb300',emissiveIntensity:.6,roughness:.3}),bark:M('#8a5428',{roughness:.9}),wood:M('#f0c48a',{roughness:.8}),moss:M('#5fbf5a',{roughness:1}),
+const mats={white:M('#ffffff',{roughness:.55}),pink:M('#ffb3cb'),hot:M('#ff3f83',{roughness:.4}),ink:M('#2b1d3f',{roughness:.3}),gold:M('#ffc414',{metalness:.25,roughness:.3,emissive:'#b37400',emissiveIntensity:.45}),star:M('#ffe14a',{emissive:'#ffb300',emissiveIntensity:.6,roughness:.3}),bark:M('#8a5428',{roughness:.9}),wood:M('#f0c48a',{roughness:.8}),moss:M('#5fbf5a',{roughness:1}),
  leaf:[M('#3cb35a'),M('#57c96b'),M('#ff8fc0'),M('#ffb6d6')],trunk:M('#7a4a24',{roughness:.9}),cap:M('#ff4d5e',{roughness:.5}),stem:M('#fff3dc'),rock:M('#a9a3b8',{roughness:.9,flatShading:true}),
  flower:[M('#ffd23f'),M('#ff6fa3'),M('#7ad0ff'),M('#b48cff')]};
 
@@ -250,7 +250,7 @@ const G={coin:new THREE.CylinderGeometry(.5,.5,.13,28),coinIn:new THREE.Cylinder
 G.star.center();
 const pools={coin:[],star:[],log:[]};
 function makeObj(type){const g=new THREE.Group();
- if(type==='coin'){const c=new THREE.Mesh(G.coin,mats.gold);c.rotation.x=Math.PI/2;c.castShadow=true;g.add(c);const c2=new THREE.Mesh(G.coinIn,M('#ffe27a',{metalness:.7,roughness:.3,emissive:'#6a4a00',emissiveIntensity:.3}));c2.rotation.x=Math.PI/2;g.add(c2);}
+ if(type==='coin'){const c=new THREE.Mesh(G.coin,mats.gold);c.rotation.x=Math.PI/2;c.castShadow=true;g.add(c);const c2=new THREE.Mesh(G.coinIn,M('#ffe27a',{metalness:.2,roughness:.35,emissive:'#c98a00',emissiveIntensity:.4}));c2.rotation.x=Math.PI/2;g.add(c2);}
  else if(type==='star'){const s=new THREE.Mesh(G.star,mats.star);s.castShadow=true;g.add(s);const halo=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:'#fff27a',transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));halo.scale.set(3,3,1);g.add(halo);}
  else{const l=new THREE.Mesh(G.log,mats.bark);l.rotation.z=Math.PI/2;l.position.y=.42;l.castShadow=true;g.add(l);const e=new THREE.Mesh(G.logEnd,mats.wood);e.rotation.z=Math.PI/2;e.position.y=.42;g.add(e);for(let k=0;k<3;k++){const m=new THREE.Mesh(new THREE.SphereGeometry(.18,10,8),mats.moss);m.position.set((k-1)*.6,.8,0);m.scale.y=.6;g.add(m);}}
  scene.add(g);return g;}
@@ -293,7 +293,7 @@ function updParts(dt){for(let i=0;i<PN;i++){if(pLife[i]<=0)continue;pLife[i]-=dt
 
 // ================= HUD =================
 function fx(txt,color,wp){const v=wp.clone().project(camera);const d=document.createElement('div');d.className='fx';d.textContent=txt;d.style.color=color;d.style.left=((v.x+1)/2*innerWidth)+'px';d.style.top=((1-v.y)/2*innerHeight)+'px';$('float').appendChild(d);setTimeout(()=>d.remove(),1000);}
-function big(t,color){const b=$('big');b.textContent=t;b.style.color=color||'#fff';b.classList.remove('pop');void b.offsetWidth;b.classList.add('pop');}
+let bigT=null;function big(t,color){const b=$('big');b.textContent=t;b.style.color=color||'#fff';b.classList.remove('pop');void b.offsetWidth;b.classList.add('pop');clearTimeout(bigT);bigT=setTimeout(()=>{b.textContent='';},900);}
 let hintT=0;function hint(t,dur){$('hint').textContent=t;$('hint').style.opacity=1;hintT=dur||3;}
 function setScore(){$('scoreN').textContent=S.score;const e=$('score');e.classList.add('bump');setTimeout(()=>e.classList.remove('bump'),120);}
 
