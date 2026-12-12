@@ -180,14 +180,14 @@ const TEXLEN=8;
 function stripGeo(xs,rows){ // xs: posiciones x de columnas; rows: array de d
  const g=new THREE.BufferGeometry(),nx=xs.length,ny=rows.length,pos=new Float32Array(nx*ny*3),uv=new Float32Array(nx*ny*2),idx=[];
  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const k=j*nx+i;pos[k*3]=xs[i];pos[k*3+2]=-rows[j];uv[k*2]=(xs[i]-xs[0])/(xs[nx-1]-xs[0]);uv[k*2+1]=rows[j]/TEXLEN;}
- for(let j=0;j<ny-1;j++)for(let i=0;i<nx-1;i++){const a=j*nx+i,b=a+1,c=a+nx,d=c+1;idx.push(a,c,b,b,c,d);}
+ for(let j=0;j<ny-1;j++)for(let i=0;i<nx-1;i++){const a=j*nx+i,b=a+1,c=a+nx,d=c+1;idx.push(a,b,c,b,d,c);}
  g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('uv',new THREE.BufferAttribute(uv,2));g.setIndex(idx);g.userData={xs,rows};return g;}
 const ROWS=[];for(let j=0;j<=140;j++){ROWS.push(NEAR+Math.pow(j/140,1.5)*(FAR+20-NEAR));}
-const road=new THREE.Mesh(stripGeo([-TOT/2,-TOT/4,0,TOT/4,TOT/2],ROWS),new THREE.MeshStandardMaterial({map:roadTex,roughness:.85}));road.receiveShadow=true;scene.add(road);
+const road=new THREE.Mesh(stripGeo([-TOT/2,-TOT/4,0,TOT/4,TOT/2],ROWS),new THREE.MeshStandardMaterial({map:roadTex,roughness:.85}));road.receiveShadow=true;road.frustumCulled=false;scene.add(road);
 const GX=[];for(let i=0;i<=36;i++){const t=i/36*2-1;GX.push(Math.sign(t)*(TOT/2-.05+Math.pow(Math.abs(t),1.6)*150));}
 const groundGeo=stripGeo(GX,ROWS);groundGeo.setAttribute('color',new THREE.BufferAttribute(new Float32Array(GX.length*ROWS.length*3),3));
 const grassTex=canvasTex(256,256,(g,w,h)=>{g.fillStyle='#fff';g.fillRect(0,0,w,h);for(let i=0;i<1600;i++){const v=200+Math.random()*55|0;g.fillStyle=`rgb(${v},${v},${v})`;g.fillRect(Math.random()*w,Math.random()*h,2,5);}},true);grassTex.repeat.set(30,1);
-const ground=new THREE.Mesh(groundGeo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,map:grassTex}));ground.receiveShadow=true;scene.add(ground);
+const ground=new THREE.Mesh(groundGeo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,map:grassTex}));ground.receiveShadow=true;ground.frustumCulled=false;scene.add(ground);
 
 // ---- forma del camino: curvas y subidas ----
 const curveX=s=>8*Math.sin(s*.011)+4.5*Math.sin(s*.029+1.3)+2*Math.sin(s*.061+.4);
