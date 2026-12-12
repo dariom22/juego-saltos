@@ -33,7 +33,7 @@ canvas{display:block;width:100vw;height:100vh}
 <button id="hm" style="position:fixed;left:200px;bottom:12px;font:bold 15px sans-serif;background:rgba(255,255,255,.8);border:0;border-radius:12px;padding:8px 12px;cursor:pointer">✋ Modo mano</button>
 <script>
 {
-async function makeDetector(onLm,status){
+async function makeDetector(onList,status){
  const race=(p,ms)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error('tardó demasiado')),ms))]);
  const errs=[],CDNS=['https://cdn.jsdelivr.net/npm/','https://unpkg.com/'];
  for(const C of CDNS){
@@ -44,10 +44,10 @@ async function makeDetector(onLm,status){
    const vision=await race(import(V+'/vision_bundle.mjs'),60000);
    status('Preparando el detector…');const fs=await vision.FilesetResolver.forVisionTasks(V+'/wasm');
    const model='https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
-   const opt=d=>({baseOptions:{modelAssetPath:model,delegate:d},runningMode:'VIDEO',numPoses:1});
+   const opt=d=>({baseOptions:{modelAssetPath:model,delegate:d},runningMode:'VIDEO',numPoses:3,minPoseDetectionConfidence:.5,minPosePresenceConfidence:.5,minTrackingConfidence:.5});
    let lmk;try{lmk=await race(vision.PoseLandmarker.createFromOptions(fs,opt('GPU')),60000);}catch(e){status('Probando sin placa de video…');lmk=await race(vision.PoseLandmarker.createFromOptions(fs,opt('CPU')),60000);}
    let last=0;
-   return{send:async v=>{let ts=performance.now();if(ts<=last)ts=last+1;last=ts;const r=lmk.detectForVideo(v,ts);const l=r.landmarks&&r.landmarks[0];onLm(l?l.map(p=>({x:p.x,y:p.y,visibility:p.visibility?p.visibility:1})):null);}};
+   return{multi:true,send:async v=>{let ts=performance.now();if(ts<=last)ts=last+1;last=ts;const r=lmk.detectForVideo(v,ts);onList((r.landmarks||[]).map(l=>l.map(p=>({x:p.x,y:p.y,visibility:p.visibility?p.visibility:1}))));}};
   }catch(e){console.error(e);errs.push(host+' 1: '+(e&&e.message||e));}
   try{
    status('Probando otra forma de cargar el detector…');
@@ -55,12 +55,25 @@ async function makeDetector(onLm,status){
    if(typeof Pose==='undefined')await new Promise((ok,ko)=>{const s=document.createElement('script');s.src=B+'pose.js';s.onload=ok;s.onerror=()=>{s.remove();ko(new Error('no se pudo bajar pose.js'));};document.head.appendChild(s);});
    const p=new Pose({locateFile:f=>B+f});
    p.setOptions({modelComplexity:0,smoothLandmarks:true,minDetectionConfidence:.5,minTrackingConfidence:.5});
-   p.onResults(r=>onLm(r.poseLandmarks||null));await p.initialize();
-   return{send:v=>p.send({image:v})};
+   p.onResults(r=>onList(r.poseLandmarks?[r.poseLandmarks]:[]));await p.initialize();
+   return{multi:false,send:v=>p.send({image:v})};
   }catch(e){console.error(e);errs.push(host+' 2: '+(e&&e.message||e));}
  }
  throw new Error(errs.join(' | '));
 }
+// ---- varias personas: seguimos siempre a la misma (la más cercana al empezar) ----
+const track={x:null,t:0,n:0,all:[]};
+function pinfo(l){const v=i=>l[i].visibility==null?1:l[i].visibility;const sx=(l[11].x+l[12].x)/2,sy=(l[11].y+l[12].y)/2;const sw=Math.hypot(l[11].x-l[12].x,l[11].y-l[12].y);const hips=v(23)>.5&&v(24)>.5;const torso=hips?Math.hypot((l[23].x+l[24].x)/2-sx,(l[23].y+l[24].y)/2-sy):sw*1.4;return{sx,sy,sw,hips,torso:Math.max(torso,.03),ok:v(11)>.5&&v(12)>.5};}
+function pickPerson(list){
+ const now=performance.now();const c=(list||[]).filter(l=>pinfo(l).ok);track.n=c.length;track.all=c;
+ if(!c.length)return null;
+ if(track.x!=null&&now-track.t<1200){let best=null,bd=1e9;for(const l of c){const d=Math.abs(pinfo(l).sx-track.x);if(d<bd){bd=d;best=l;}}
+  if(bd<.22){track.x=pinfo(best).sx;track.t=now;return best;}
+  return null; // la persona que seguíamos no está en este cuadro: esperamos, no saltamos a otra
+ }
+ const best=c.reduce((a,b)=>pinfo(b).torso>pinfo(a).torso?b:a);track.x=pinfo(best).sx;track.t=now;return best;
+}
+function resetTrack(){track.x=null;}
 const $=id=>document.getElementById(id);
 const cv=$('c'),ctx=cv.getContext('2d');
 let W=0,H=0;
@@ -159,7 +172,7 @@ function spawnPattern(){
 function doJump(){if(S.mode==='intro')return;if(S.jh<=.05){S.jv=6.3;S.jh=.01;sfx.jump();}}
 function doSuper(){if(S.mode==='intro')return;if(S.jh<1){S.jv=8.6;S.jh=Math.max(S.jh,.01);S.super=1.4;sfx.star();addFx('¡Súper salto!','#ffdd00');}}
 function addFx(txt,color){const p=P(S.px-1,0,S.jh+2);S.fx.push({txt,color,x:p.x,y:p.y,life:1});}
-function startCountdown(){Object.assign(S,{mode:'countdown',cd:3,score:0,time:GAME_TIME,elapsed:0,items:[],spawn:.3,hold:0,confetti:[],fx:[]});sfx.tick();}
+function startCountdown(){body.base=null;body.swBase=null;Object.assign(S,{mode:'countdown',cd:3,score:0,time:GAME_TIME,elapsed:0,items:[],spawn:.3,hold:0,confetti:[],fx:[]});sfx.tick();}
 function endGame(){S.mode='end';S.endT=S.t;S.best=Math.max(S.best,S.score);S.items=[];sfx.end();for(let i=0;i<180;i++)S.confetti.push({x:Math.random()*W,y:-Math.random()*H,vx:(Math.random()-.5)*W*.1,vy:H*(.15+Math.random()*.25),r:Math.random()*6,c:['#ff5d8f','#ffcc00','#4fc3f7','#81c784','#b388ff'][i%5],s:H*(.008+Math.random()*.008)});}
 
 function update(dt){
@@ -236,12 +249,14 @@ function drawCam(){
  ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=2;ctx.setLineDash([6,6]);for(const k of[.36,.64]){ctx.beginPath();ctx.moveTo(x+k*w,y);ctx.lineTo(x+k*w,y+h);ctx.stroke();}
  if(body.base!=null&&body.present){ctx.strokeStyle='rgba(255,221,0,.8)';ctx.beginPath();ctx.moveTo(x,y+body.base*h);ctx.lineTo(x+w,y+body.base*h);ctx.stroke();}
  ctx.setLineDash([]);
+ for(const o of track.all){if(o===body.lm)continue;[0,11,12].forEach(i=>circle(x+(1-o[i].x)*w,y+o[i].y*h,4,'#bbb'));}
  const lm=body.lm;if(lm){const pt=i=>({x:x+(1-lm[i].x)*w,y:y+lm[i].y*h});ctx.strokeStyle='#ff5d8f';ctx.lineWidth=3;
   [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]].forEach(([a,b])=>{const p=pt(a),q=pt(b);ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke();});
   [0,11,12,15,16].forEach(i=>{const p=pt(i);circle(p.x,p.y,4,'#ffcc00');});
   if(S.handMode){const sy=y+(lm[11].y+lm[12].y)/2*h;ctx.strokeStyle='rgba(255,221,0,.8)';ctx.setLineDash([6,6]);ctx.beginPath();ctx.moveTo(x,sy);ctx.lineTo(x+w,sy);ctx.stroke();ctx.setLineDash([]);
    if(body.hand>=0){const p=pt(body.hand);circle(p.x,p.y,14,null,'#fff',4);circle(p.x,p.y,8,'#ff5d8f');}}}
  ctx.restore();rrect(x,y,w,h,H*.02);ctx.lineWidth=3;ctx.strokeStyle='#fff';ctx.stroke();
+ if(track.n>1)text('👥 '+track.n+' personas: sigo a la marcada',x+w/2,y+h+H*.07,H*.026,'#fff59d');
  text((S.handMode?'Modo mano':'Modo cuerpo')+' · '+fps+' fps',x+w/2,y+h+H*.03,H*.03,fps&&fps<15?'#ff8a80':'#fff');
 }
 
@@ -277,7 +292,7 @@ function onResults(lm){
  }
  body.hand=-1;
  // ---- salto adelante: el cuerpo se ve más grande de golpe ----
- const sw=Math.hypot(lm[11].x-lm[12].x,lm[11].y-lm[12].y);
+ const pi=pinfo(lm),sw=pi.torso;if(body.hipsPrev!==pi.hips){body.swBase=sw;body.hipsPrev=pi.hips;}
  if(body.swBase==null)body.swBase=sw;
  const ratio=sw/body.swBase;
  if(ratio>1.15){
@@ -341,7 +356,7 @@ $('hm').onclick=toggleHand;
 document.addEventListener('fullscreenchange',()=>{const v=document.fullscreenElement?'none':'block';$('fs').style.display=v;$('hm').style.display=v;});
 
 let detP=null,detMsg='Cargando…';
-function preload(){detP=makeDetector(onResults,t=>{detMsg=t;});detP.catch(()=>{});}
+function preload(){detP=makeDetector(l=>onResults(pickPerson(l)),t=>{detMsg=t;});detP.catch(()=>{});}
 preload();
 window.__dbg={S,body,onResults,get detP(){return detP},get pose(){return pose}};
 let last=performance.now();
