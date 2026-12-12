@@ -43,22 +43,23 @@ input[type=range]{width:100%}
 <script>
 {
 async function makeDetector(onLm,status){
+ const race=(p,ms)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error('tardó demasiado')),ms))]);
  const errs=[],CDNS=['https://cdn.jsdelivr.net/npm/','https://unpkg.com/'];
  for(const C of CDNS){
   const host=C.split('/')[2];
   try{
-   status('Cargando el detector desde '+host+' (opción 1)…');
+   status('Bajando el detector de movimiento…');
    const V=C+'@mediapipe/tasks-vision@0.10.14';
-   const vision=await import(V+'/vision_bundle.mjs');
-   const fs=await vision.FilesetResolver.forVisionTasks(V+'/wasm');
+   const vision=await race(import(V+'/vision_bundle.mjs'),60000);
+   status('Preparando el detector…');const fs=await vision.FilesetResolver.forVisionTasks(V+'/wasm');
    const model='https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
    const opt=d=>({baseOptions:{modelAssetPath:model,delegate:d},runningMode:'VIDEO',numPoses:1});
-   let lmk;try{lmk=await vision.PoseLandmarker.createFromOptions(fs,opt('GPU'));}catch(e){lmk=await vision.PoseLandmarker.createFromOptions(fs,opt('CPU'));}
+   let lmk;try{lmk=await race(vision.PoseLandmarker.createFromOptions(fs,opt('GPU')),60000);}catch(e){status('Probando sin placa de video…');lmk=await race(vision.PoseLandmarker.createFromOptions(fs,opt('CPU')),60000);}
    let last=0;
    return{send:async v=>{let ts=performance.now();if(ts<=last)ts=last+1;last=ts;const r=lmk.detectForVideo(v,ts);const l=r.landmarks&&r.landmarks[0];onLm(l?l.map(p=>({x:p.x,y:p.y,visibility:p.visibility?p.visibility:1})):null);}};
   }catch(e){console.error(e);errs.push(host+' 1: '+(e&&e.message||e));}
   try{
-   status('Cargando el detector desde '+host+' (opción 2)…');
+   status('Probando otra forma de cargar el detector…');
    const B=C+'@mediapipe/pose@0.5.1675469404/';
    if(typeof Pose==='undefined')await new Promise((ok,ko)=>{const s=document.createElement('script');s.src=B+'pose.js';s.onload=ok;s.onerror=()=>{s.remove();ko(new Error('no se pudo bajar pose.js'));};document.head.appendChild(s);});
    const p=new Pose({locateFile:f=>B+f});
@@ -143,14 +144,19 @@ function draw(){
 }
 draw();
 
+let detP=null,detMsg='Cargando…';
+function preload(){detP=makeDetector(onResults,t=>{detMsg=t;});detP.catch(()=>{});}
+preload();
+window.__dbg={get detP(){return detP},get pose(){return pose}};
 $('go').onclick=async()=>{
  try{AC=new(window.AudioContext||window.webkitAudioContext)();}catch(e){}
  $('msg').style.color='#fff';$('msg').textContent='Prendiendo la cámara…';
  try{video=document.createElement('video');video.playsInline=true;video.muted=true;video.srcObject=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:480},facingMode:'user'}});await video.play();}
  catch(e){$('msg').style.color='#ff8a80';$('msg').textContent='No pude abrir la cámara. Dale permiso y probá de nuevo.';return;}
  $('msg').textContent='Cargando el detector… (unos segundos)';
- try{pose=await makeDetector(onResults,t=>$('msg').textContent=t);}
- catch(e){$('msg').style.color='#ff8a80';$('msg').textContent='No cargó el detector. Error: '+e.message;return;}
+ const t0=Date.now(),iv=setInterval(()=>{$('msg').textContent=detMsg+' '+Math.round((Date.now()-t0)/1000)+' s (la primera vez puede tardar hasta un minuto)';},500);
+ try{pose=await detP;clearInterval(iv);}
+ catch(e){clearInterval(iv);detP=null;preload();$('msg').style.color='#ff8a80';$('msg').textContent='No cargó el detector. Error: '+e.message;return;}
  $('start').style.display='none';newTarget();showScore();loop();
 };
 }
