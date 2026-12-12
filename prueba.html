@@ -154,9 +154,11 @@ function onResults(l){
   return;
  }
  ev.peak=Math.max(ev.peak,upS);
- const landed=Math.abs(f.sy-ev.pre.sy)<.12*ev.pre.sc;
- const el=now-ev.t;
- if((el>280&&landed)||el>900){
+ const el=now-ev.t,rec=hist.filter(h=>now-h.t<140);
+ const rng=k=>Math.max(...rec.map(h=>h[k]))-Math.min(...rec.map(h=>h[k]));
+ const still=rec.length>=3&&rng('mx')<.05*ev.pre.sc&&rng('sy')<.05*ev.pre.sc;
+ const landed=still&&Math.abs(f.sy-ev.pre.sy)<.15*ev.pre.sc;
+ if((el>220&&landed)||el>1100){
   const post=hist.filter(h=>now-h.t<120);
   const p={mx:avg(post,'mx'),sc:avg(post,'sc')};
   const side=(p.mx-ev.pre.mx)/ev.pre.sc/T.side;
