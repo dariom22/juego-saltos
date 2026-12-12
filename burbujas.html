@@ -149,7 +149,7 @@ self.onmessage=async e=>{const m=e.data;
 // ---- detector en hilo aparte: CUERPO + MANOS (modelo especial de manos, ve palma y dedos) ----
 function makeWorkerDetector2(onRes,status){return new Promise((ok,ko)=>{
  const code=`self.importScripts=(...urls)=>{for(const u of urls){const x=new XMLHttpRequest();x.open('GET',u,false);x.send();(0,eval)(x.responseText+'\\n//# sourceURL='+u);}};
-let pose=null,hand=null,last=0;
+let pose=null,hand=null,last=0,nf=0,lastP=null;
 self.onmessage=async e=>{const m=e.data;
  if(m.type==='init'){try{const vision=await import(m.base+'/vision_bundle.mjs');const fs=await vision.FilesetResolver.forVisionTasks(m.base+'/wasm');
    const mk=async(C,model,extra)=>{const o=d=>Object.assign({baseOptions:{modelAssetPath:model,delegate:d},runningMode:'VIDEO'},extra);try{return[await C.createFromOptions(fs,o('GPU')),true];}catch(err){return[await C.createFromOptions(fs,o('CPU')),false];}};
@@ -157,7 +157,7 @@ self.onmessage=async e=>{const m=e.data;
    [hand,g2]=await mk(vision.HandLandmarker,m.hand,{numHands:4,minHandDetectionConfidence:.4,minHandPresenceConfidence:.4,minTrackingConfidence:.4});
    self.postMessage({type:'ready',gpu:g1&&g2});}catch(err){self.postMessage({type:'error',msg:String(err&&err.message||err)});}}
  else if(m.type==='frame'){let P=[],Hs=[],t0=performance.now();try{let ts=m.ts;if(ts<=last)ts=last+1;last=ts;
-   const r=pose.detectForVideo(m.bmp,ts);P=(r.landmarks||[]).map(l=>l.map(p=>[p.x,p.y,p.visibility?p.visibility:1]));
+   if((++nf)%2===1||!lastP){const r=pose.detectForVideo(m.bmp,ts);lastP=(r.landmarks||[]).map(l=>l.map(p=>[p.x,p.y,p.visibility?p.visibility:1]));}P=lastP;
    const h=hand.detectForVideo(m.bmp,ts);Hs=(h.landmarks||[]).map((l,i)=>({p:l.map(p=>[p.x,p.y]),s:(h.handednesses&&h.handednesses[i]&&h.handednesses[i][0])?h.handednesses[i][0].categoryName:''}));}catch(err){}
    try{m.bmp.close();}catch(err){}self.postMessage({type:'res',l:P,h:Hs,ms:performance.now()-t0});}
 };`;
