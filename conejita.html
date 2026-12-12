@@ -54,7 +54,7 @@ async function makeDetector(onList,status){
    const B=C+'@mediapipe/pose@0.5.1675469404/';
    if(typeof Pose==='undefined')await new Promise((ok,ko)=>{const s=document.createElement('script');s.src=B+'pose.js';s.onload=ok;s.onerror=()=>{s.remove();ko(new Error('no se pudo bajar pose.js'));};document.head.appendChild(s);});
    const p=new Pose({locateFile:f=>B+f});
-   p.setOptions({modelComplexity:0,smoothLandmarks:true,minDetectionConfidence:.5,minTrackingConfidence:.5});
+   p.setOptions({modelComplexity:0,smoothLandmarks:false,minDetectionConfidence:.5,minTrackingConfidence:.5});
    p.onResults(r=>onList(r.poseLandmarks?[r.poseLandmarks]:[]));await p.initialize();
    return{multi:false,send:v=>p.send({image:v})};
   }catch(e){console.error(e);errs.push(host+' 2: '+(e&&e.message||e));}
@@ -77,7 +77,7 @@ function resetTrack(){track.x=null;}
 const $=id=>document.getElementById(id);
 const cv=$('c'),ctx=cv.getContext('2d');
 let W=0,H=0;
-function resize(){const r=Math.min(2,devicePixelRatio||1);W=cv.width=Math.round(innerWidth*r);H=cv.height=Math.round(innerHeight*r);}
+function resize(){const r=1;W=cv.width=Math.round(innerWidth*r);H=cv.height=Math.round(innerHeight*r);}
 addEventListener('resize',resize);resize();
 
 const GAME_TIME=60;
@@ -172,7 +172,7 @@ function spawnPattern(){
 function doJump(){if(S.mode==='intro')return;if(S.jh<=.05){S.jv=6.3;S.jh=.01;sfx.jump();}}
 function doSuper(){if(S.mode==='intro')return;if(S.jh<1){S.jv=8.6;S.jh=Math.max(S.jh,.01);S.super=1.4;sfx.star();addFx('¡Súper salto!','#ffdd00');}}
 function addFx(txt,color){const p=P(S.px-1,0,S.jh+2);S.fx.push({txt,color,x:p.x,y:p.y,life:1});}
-function startCountdown(){body.base=null;body.swBase=null;Object.assign(S,{mode:'countdown',cd:3,score:0,time:GAME_TIME,elapsed:0,items:[],spawn:.3,hold:0,confetti:[],fx:[]});sfx.tick();}
+function startCountdown(){body.base=null;body.swBase=null;body.cx=null;Object.assign(S,{mode:'countdown',cd:3,score:0,time:GAME_TIME,elapsed:0,items:[],spawn:.3,hold:0,confetti:[],fx:[]});sfx.tick();}
 function endGame(){S.mode='end';S.endT=S.t;S.best=Math.max(S.best,S.score);S.items=[];sfx.end();for(let i=0;i<180;i++)S.confetti.push({x:Math.random()*W,y:-Math.random()*H,vx:(Math.random()-.5)*W*.1,vy:H*(.15+Math.random()*.25),r:Math.random()*6,c:['#ff5d8f','#ffcc00','#4fc3f7','#81c784','#b388ff'][i%5],s:H*(.008+Math.random()*.008)});}
 
 function update(dt){
@@ -245,8 +245,9 @@ function drawCam(){
  const w=W*.2,h=w*video.videoHeight/video.videoWidth,x=W-w-W*.015,y=W*.015;
  ctx.save();rrect(x,y,w,h,H*.02);ctx.clip();ctx.translate(x+w,y);ctx.scale(-1,1);ctx.drawImage(video,0,0,w,h);ctx.restore();
  ctx.save();rrect(x,y,w,h,H*.02);ctx.clip();
- ctx.fillStyle='rgba(255,255,255,.18)';const z=[0,.36,.64,1];ctx.fillRect(x+z[S.lane]*w,y,(z[S.lane+1]-z[S.lane])*w,h);
- ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=2;ctx.setLineDash([6,6]);for(const k of[.36,.64]){ctx.beginPath();ctx.moveTo(x+k*w,y);ctx.lineTo(x+k*w,y+h);ctx.stroke();}
+ const rel=!S.handMode&&body.cx!=null&&body.torso;const z=rel?[0,Math.max(0,body.cx-.4*body.torso),Math.min(1,body.cx+.4*body.torso),1]:[0,.36,.64,1];
+ ctx.fillStyle='rgba(255,255,255,.18)';ctx.fillRect(x+z[S.lane]*w,y,(z[S.lane+1]-z[S.lane])*w,h);
+ ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=2;ctx.setLineDash([6,6]);for(const k of[z[1],z[2]]){ctx.beginPath();ctx.moveTo(x+k*w,y);ctx.lineTo(x+k*w,y+h);ctx.stroke();}
  if(body.base!=null&&body.present){ctx.strokeStyle='rgba(255,221,0,.8)';ctx.beginPath();ctx.moveTo(x,y+body.base*h);ctx.lineTo(x+w,y+body.base*h);ctx.stroke();}
  ctx.setLineDash([]);
  for(const o of track.all){if(o===body.lm)continue;[0,11,12].forEach(i=>circle(x+(1-o[i].x)*w,y+o[i].y*h,4,'#bbb'));}
@@ -299,21 +300,19 @@ function onResults(lm){
   if(body.sArmed){doSuper();body.sArmed=false;}
   if(!body.sHigh)body.sHigh=now;else if(now-body.sHigh>1000){body.swBase=sw;body.sHigh=0;}
  }else{body.sHigh=0;if(ratio<1.06)body.sArmed=true;body.swBase+=(sw-body.swBase)*(Math.abs(ratio-1)<.06?.06:.03);}
- let torso=Math.hypot(lm[11].x-lm[12].x,lm[11].y-lm[12].y)*1.4;
- if(vis(23)>.5&&vis(24)>.5)torso=(lm[23].y+lm[24].y)/2-sy;
- torso=Math.max(torso,.05);const thr=torso*.17;
- // carril (imagen espejada)
- setLane(1-sx);
- // salto: los hombros suben por encima de la línea base
+ const torso=pi.torso;body.torso=torso;
+ // carril: cuenta desde donde estaba parada al empezar (no desde líneas fijas de la imagen)
+ const mx=1-sx;if(body.cx==null)body.cx=mx;
+ const off=(mx-body.cx)/torso;let L=body.lane;
+ if(off<-.5)L=0;else if(off>.5)L=2;else if(Math.abs(off)<.28)L=1;
+ if(L!==body.lane){body.lane=L;S.lane=L;}
+ // salto: se dispara por la VELOCIDAD de subida de los hombros, apenas despega
+ body.hy=(body.hy||[]).filter(h=>now-h.t<150);body.hy.push({t:now,sy});
  if(body.base==null)body.base=sy;
- const diff=body.base-sy;
- if(diff>thr){
-  if(body.armed&&now-body.lastJump>450){doJump();body.lastJump=now;body.armed=false;}
-  if(!body.highSince)body.highSince=now;else if(now-body.highSince>1500){body.base=sy;body.highSince=0;}
- }else{
-  body.highSince=0;if(diff<thr*.5)body.armed=true;
-  if(Math.abs(diff)<thr*.6)body.base+=(sy-body.base)*.08;else if(diff<0)body.base+=(sy-body.base)*.05;
- }
+ const diff=(body.base-sy)/torso,rise=(body.hy[0].sy-sy)/torso;
+ if(body.armed&&now-body.lastJump>400&&((diff>.07&&rise>.05)||diff>.15)){doJump();body.lastJump=now;body.armed=false;}
+ if(diff>.15){if(!body.highSince)body.highSince=now;else if(now-body.highSince>1500){body.base=sy;body.highSince=0;}}
+ else{body.highSince=0;if(diff<.04)body.armed=true;if(Math.abs(diff)<.06)body.base+=(sy-body.base)*.1;else if(diff<0)body.base+=(sy-body.base)*.05;}
  body.handsUp=vis(15)>.5&&vis(16)>.5&&lm[15].y<lm[0].y&&lm[16].y<lm[0].y;
 }
 function camLoop(){
@@ -326,7 +325,7 @@ async function start(){
  msg.style.color='#2b2d42';msg.textContent='Prendiendo la cámara…';
  try{
   video=document.createElement('video');video.playsInline=true;video.muted=true;
-  video.srcObject=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:480},facingMode:'user'},audio:false});
+  video.srcObject=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:480},frameRate:{ideal:60},facingMode:'user'},audio:false});
   await video.play();
  }catch(e){video=null;msg.style.color='#c0392b';msg.textContent='No pude abrir la cámara. Dale permiso (ícono de cámara al lado de la dirección) y probá de nuevo, o jugá con el teclado.';btn.disabled=false;btn.textContent='Reintentar';btn.onclick=start;$('kb').style.display='inline-block';return;}
  msg.style.color='#2b2d42';

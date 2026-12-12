@@ -69,7 +69,7 @@ async function makeDetector(onList,status){
    const B=C+'@mediapipe/pose@0.5.1675469404/';
    if(typeof Pose==='undefined')await new Promise((ok,ko)=>{const s=document.createElement('script');s.src=B+'pose.js';s.onload=ok;s.onerror=()=>{s.remove();ko(new Error('no se pudo bajar pose.js'));};document.head.appendChild(s);});
    const p=new Pose({locateFile:f=>B+f});
-   p.setOptions({modelComplexity:0,smoothLandmarks:true,minDetectionConfidence:.5,minTrackingConfidence:.5});
+   p.setOptions({modelComplexity:0,smoothLandmarks:false,minDetectionConfidence:.5,minTrackingConfidence:.5});
    p.onResults(r=>onList(r.poseLandmarks?[r.poseLandmarks]:[]));await p.initialize();
    return{multi:false,send:v=>p.send({image:v})};
   }catch(e){console.error(e);errs.push(host+' 2: '+(e&&e.message||e));}
@@ -192,7 +192,7 @@ window.__dbg={onResults,track,get detP(){return detP}};
 $('go').onclick=async()=>{
  try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();}catch(e){}
  $('msg').style.color='#fff';$('msg').textContent='Prendiendo la cámara…';
- try{video=document.createElement('video');video.playsInline=true;video.muted=true;video.srcObject=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:480},facingMode:'user'}});await video.play();}
+ try{video=document.createElement('video');video.playsInline=true;video.muted=true;video.srcObject=await navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:480},frameRate:{ideal:60},facingMode:'user'}});await video.play();}
  catch(e){$('msg').style.color='#ff8a80';$('msg').textContent='No pude abrir la cámara. Dale permiso y probá de nuevo.';return;}
  const t0=Date.now(),iv=setInterval(()=>{$('msg').textContent=detMsg+' '+Math.round((Date.now()-t0)/1000)+' s (la primera vez puede tardar hasta un minuto)';},500);
  try{pose=await detP;clearInterval(iv);}
