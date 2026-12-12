@@ -341,7 +341,7 @@ document.addEventListener('fullscreenchange',()=>{const v=document.fullscreenEle
 let detP=null,detMsg='Cargando…';
 function preload(){detP=makeDetector(onResults,t=>{detMsg=t;});detP.catch(()=>{});}
 preload();
-window.__dbg={S,body,get detP(){return detP},get pose(){return pose}};
+window.__dbg={S,body,onResults,get detP(){return detP},get pose(){return pose}};
 let last=performance.now();
 function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;update(dt);render();requestAnimationFrame(frame);}
 requestAnimationFrame(frame);
