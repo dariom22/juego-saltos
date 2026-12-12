@@ -137,13 +137,13 @@ function buildBg(){
 }
 function hills(off,base,amp,freq,col,col2,treeCol){const hy=H*.34;ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(0,hy+2);const pts=[];
  for(let x=0;x<=W+10;x+=W/60){const t=x/W*freq+off;const y=base-amp*(.55+.45*Math.sin(t)*Math.sin(t*.47+1));pts.push([x,y]);ctx.lineTo(x,y);}ctx.lineTo(W,hy+2);ctx.fill();
- if(treeCol){for(let i=0;i<pts.length;i+=3){const [x,y]=pts[i];const k=Math.sin(i*12.9898+Math.floor(off*0))*43758.5453%1;if(Math.abs(k)>.45){const r=amp*.22*(.7+Math.abs(k)*.5);circle(x,y-r*.6,r,treeCol);circle(x-r*.35,y-r*.9,r*.5,col2);}}}}
+ if(treeCol){for(let i=0;i<pts.length;i+=3){const [x,y]=pts[i];const k=Math.sin(i*12.9898+Math.floor(off*0))*43758.5453%1;if(Math.abs(k)>.45){const r=amp*.2*(.7+Math.abs(k)*.5);ctx.fillStyle='#7a5a3a';ctx.fillRect(x-r*.12,y-r*.6,r*.24,r*.8);circle(x,y-r*.9,r*.75,treeCol);circle(x-r*.25,y-r*1.1,r*.35,col2);}}}}
 function drawWorld(){
  const hy=H*.34;
  if(!bg||bg.width!==W||bg.height!==Math.ceil(H*.34+2))buildBg();
  ctx.drawImage(bg,0,0);
  // sol con rayos
- const sx=W*.13,sy=H*.11,sr=H*.06;
+ const sx=W*.68,sy=H*.1,sr=H*.055;
  const glow=ctx.createRadialGradient(sx,sy,sr*.5,sx,sy,sr*3);glow.addColorStop(0,'rgba(255,240,150,.7)');glow.addColorStop(1,'rgba(255,240,150,0)');ctx.fillStyle=glow;ctx.fillRect(sx-sr*3,sy-sr*3,sr*6,sr*6);
  ctx.save();ctx.translate(sx,sy);ctx.rotate(S.t*.25);ctx.fillStyle='rgba(255,226,90,.55)';for(let i=0;i<12;i++){ctx.rotate(Math.PI/6);ctx.beginPath();ctx.moveTo(sr*1.15,-sr*.12);ctx.lineTo(sr*1.75,0);ctx.lineTo(sr*1.15,sr*.12);ctx.fill();}ctx.restore();
  const sg=ctx.createRadialGradient(sx-sr*.3,sy-sr*.3,sr*.1,sx,sy,sr);sg.addColorStop(0,'#fff8c2');sg.addColorStop(1,'#ffc83d');circle(sx,sy,sr,sg);
