@@ -145,20 +145,21 @@ function musicTick(){if(!AC||!music||S.mode!=='playing')return;const now=AC.curr
 $('mu').onclick=()=>{music=!music;$('mu').textContent=music?'🔊 Música':'🔈 Sin música';};
 
 // ================= THREE =================
+THREE.ColorManagement.legacyMode=false;
 const renderer=new THREE.WebGLRenderer({canvas:$('gl'),antialias:true,powerPreference:'high-performance'});
 renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.25));
-renderer.outputEncoding=THREE.sRGBEncoding;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;
+renderer.outputEncoding=THREE.sRGBEncoding;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.1;
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 const scene=new THREE.Scene();
-const FOG=new THREE.Color('#ffd6e8');scene.fog=new THREE.Fog(FOG,70,FAR+10);
+const FOG=new THREE.Color('#ffe0ee');scene.fog=new THREE.Fog(FOG,70,FAR+10);
 const camera=new THREE.PerspectiveCamera(60,1,.1,900);
 function resize(){renderer.setSize(innerWidth,innerHeight,false);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();}
 addEventListener('resize',resize);resize();
 
 // cielo
-const sky=new THREE.Mesh(new THREE.SphereGeometry(600,32,16),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{top:{value:new THREE.Color('#2f9dff')},mid:{value:new THREE.Color('#8fd9ff')},bot:{value:new THREE.Color('#ffd6e8')}},
+const sky=new THREE.Mesh(new THREE.SphereGeometry(600,32,16),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{top:{value:new THREE.Color('#2f9dff')},mid:{value:new THREE.Color('#8fd9ff')},bot:{value:new THREE.Color('#ffe0ee')}},
  vertexShader:'varying vec3 vP;void main(){vP=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
- fragmentShader:'uniform vec3 top,mid,bot;varying vec3 vP;void main(){float h=vP.y;vec3 c=h>0.08?mix(mid,top,smoothstep(.08,.6,h)):mix(bot,mid,smoothstep(-.02,.08,h));gl_FragColor=vec4(c,1.);}'}));
+ fragmentShader:'uniform vec3 top,mid,bot;varying vec3 vP;void main(){float h=vP.y;vec3 c=h>0.08?mix(mid,top,smoothstep(.08,.6,h)):mix(bot,mid,smoothstep(-.02,.08,h));gl_FragColor=linearToOutputTexel(vec4(c,1.));}'}));
 scene.add(sky);
 // luces
 scene.add(new THREE.HemisphereLight('#cfe9ff','#5a9a4a',.85));
