@@ -125,7 +125,7 @@ function onResults(l){
  if(pending){
   if(cand.s>=1&&(!pending.best||cand.s>pending.best.s))pending.best=cand;
   pending.up=Math.max(pending.up,up);
-  if(now-pending.t>300){ // esperamos un poquito para ver hacia dónde fue el salto
+  if(now-pending.t>170){ // esperamos un poquito para ver hacia dónde fue el salto
    onMove(pending.best?pending.best.m:'arr');
    pending=null;cooldown=now+800;hist.length=0;
   }
