@@ -26,6 +26,7 @@ input[type=range]{width:100%}
 <div id="top"><div id="cmd"></div><div id="score"></div></div>
 <div id="det"></div>
 <div id="log"></div>
+<div id="fps" style="position:fixed;left:0;right:0;top:20vh;text-align:center;font-size:16px;opacity:.8"></div>
 <div id="panel">
  <b>Sensibilidad</b> (más a la derecha = más fácil de detectar)
  <label>Costado <input id="sSide" type="range" min="1" max="10" value="5"><span class="bar"><i id="bSide"></i></span></label>
@@ -101,7 +102,9 @@ let video=null,pose=null,busy=false,lm=null;
 const hist=[];let cooldown=0,pending=null;
 const sens=id=>Number($(id).value); // 1..10
 function thr(){return{side:.16-sens('sSide')*.012,fb:.30-sens('sFB')*.022,up:.42-sens('sUp')*.03};}
+let fpsN=0,fps=0,fpsT=performance.now();
 function onResults(l){
+ fpsN++;const _n=performance.now();if(_n-fpsT>1000){fps=Math.round(fpsN*1000/(_n-fpsT));fpsN=0;fpsT=_n;$('fps').textContent='Detector: '+fps+' fps'+(fps<15?' (lento: más luz o cerrá otras pestañas)':'');}
  lm=l||null;const now=performance.now();
  if(!lm){hist.length=0;return;}
  const v=i=>lm[i].visibility==null?1:lm[i].visibility;
