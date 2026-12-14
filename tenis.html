@@ -81,7 +81,7 @@ async function makeDetector(onList,status){
    const vision=await race(import(V+'/vision_bundle.mjs'),60000);
    status('Preparando el detector…');const fs=await vision.FilesetResolver.forVisionTasks(V+'/wasm');
    const model='https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
-   const opt=d=>({baseOptions:{modelAssetPath:model,delegate:d},runningMode:'VIDEO',numPoses:3,minPoseDetectionConfidence:.5,minPosePresenceConfidence:.5,minTrackingConfidence:.5});
+   const opt=d=>({baseOptions:{modelAssetPath:model,delegate:d},runningMode:'VIDEO',numPoses:1,minPoseDetectionConfidence:.5,minPosePresenceConfidence:.5,minTrackingConfidence:.5});
    let lmk;try{lmk=await race(vision.PoseLandmarker.createFromOptions(fs,opt('GPU')),60000);}catch(e){status('Probando sin placa de video…');lmk=await race(vision.PoseLandmarker.createFromOptions(fs,opt('CPU')),60000);}
    let last=0;
    return{multi:true,send:async v=>{let ts=performance.now();if(ts<=last)ts=last+1;last=ts;const r=lmk.detectForVideo(v,ts);onList((r.landmarks||[]).map(l=>l.map(p=>({x:p.x,y:p.y,visibility:p.visibility?p.visibility:1}))));}};
@@ -119,7 +119,7 @@ function makeWorkerDetector(onList,status){return new Promise((ok,ko)=>{
 let lmk=null,last=0;
 self.onmessage=async e=>{const m=e.data;
  if(m.type==='init'){try{const vision=await import(m.base+'/vision_bundle.mjs');const fs=await vision.FilesetResolver.forVisionTasks(m.base+'/wasm');
-   const opt=d=>({baseOptions:{modelAssetPath:m.model,delegate:d},runningMode:'VIDEO',numPoses:3,minPoseDetectionConfidence:.5,minPosePresenceConfidence:.5,minTrackingConfidence:.5});
+   const opt=d=>({baseOptions:{modelAssetPath:m.model,delegate:d},runningMode:'VIDEO',numPoses:1,minPoseDetectionConfidence:.5,minPosePresenceConfidence:.5,minTrackingConfidence:.5});
    let gpu=true;try{lmk=await vision.PoseLandmarker.createFromOptions(fs,opt('GPU'));}catch(err){gpu=false;lmk=await vision.PoseLandmarker.createFromOptions(fs,opt('CPU'));}
    self.postMessage({type:'ready',gpu});}catch(err){self.postMessage({type:'error',msg:String(err&&err.message||err)});}}
  else if(m.type==='frame'){let out=[],t0=performance.now();try{let ts=m.ts;if(ts<=last)ts=last+1;last=ts;const r=lmk.detectForVideo(m.bmp,ts);out=(r.landmarks||[]).map(l=>l.map(p=>[p.x,p.y,p.visibility?p.visibility:1]));}catch(err){}
@@ -130,7 +130,7 @@ self.onmessage=async e=>{const m=e.data;
  w.onerror=e=>{clearTimeout(to);ko(new Error('worker: '+(e.message||'error')));};
  w.onmessage=e=>{const m=e.data;
   if(m.type==='ready'){clearTimeout(to);ok({worker:true,gpu:m.gpu,get ms(){return lastMs},send(v){if(waiting||!v.videoWidth)return;waiting=true;
-    createImageBitmap(v,{resizeWidth:320,resizeHeight:Math.round(320*v.videoHeight/v.videoWidth)}).then(b=>w.postMessage({type:'frame',bmp:b,ts:performance.now()},[b])).catch(()=>{waiting=false;});}});}
+    createImageBitmap(v,{resizeWidth:256,resizeHeight:Math.round(256*v.videoHeight/v.videoWidth)}).then(b=>w.postMessage({type:'frame',bmp:b,ts:performance.now()},[b])).catch(()=>{waiting=false;});}});}
   else if(m.type==='error'){clearTimeout(to);w.terminate();ko(new Error(m.msg));}
   else if(m.type==='res'){waiting=false;lastMs=m.ms;onList(m.l.map(l=>l.map(p=>({x:p[0],y:p[1],visibility:p[2]}))));}
  };
@@ -147,7 +147,7 @@ const netH=x=>{const xp=DW/2+.914;const u=Math.min(1,Math.abs(x)/xp);return NETC
 
 // ======================= RENDER / ESCENA =======================
 const renderer=new THREE.WebGLRenderer({canvas:$('gl'),antialias:true,powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));renderer.outputColorSpace=THREE.SRGBColorSpace;
+let PR=Math.min(devicePixelRatio||1,1.25);renderer.setPixelRatio(PR);renderer.outputColorSpace=THREE.SRGBColorSpace;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.0;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 const scene=new THREE.Scene();
 const camera=new THREE.PerspectiveCamera(50,1,.05,400);
@@ -157,7 +157,7 @@ const sky=new THREE.Mesh(new THREE.SphereGeometry(300,32,16),new THREE.ShaderMat
  vertexShader:'varying float h;void main(){h=normalize(position).y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
  fragmentShader:'uniform vec3 a,b;varying float h;void main(){gl_FragColor=vec4(mix(b,a,smoothstep(0.,.55,h)),1.);\n#include <colorspace_fragment>\n}'}));scene.add(sky);
 scene.add(new THREE.HemisphereLight('#dff0ff','#4a5a3a',1.1));
-const sun=new THREE.DirectionalLight('#fff4e0',2.6);sun.position.set(-14,30,12);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
+const sun=new THREE.DirectionalLight('#fff4e0',2.6);sun.position.set(-14,30,12);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);
 Object.assign(sun.shadow.camera,{left:-20,right:20,top:22,bottom:-22,near:1,far:80});sun.shadow.bias=-.0004;sun.shadow.normalBias=.02;scene.add(sun);
 // texturas
 function tex(w,h,draw,rep){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;if(rep){t.wrapS=t.wrapT=THREE.RepeatWrapping;}return t;}
@@ -291,7 +291,7 @@ class Player{
   const sw=this.swing&&this.swing.t>.2&&this.swing.t<.8?.25:1;
   const want=d>.05?to.multiplyScalar(Math.min(vmax,d*5)*sw/d):to.set(0,0,0);this.vel.lerp(want,Math.min(1,dt*7));this.pos.addScaledVector(this.vel,dt);
   this.root.position.copy(this.pos);this.root.rotation.y=this.face<0?Math.PI:0;
-  if(this.swing){this.swing.t+=dt/this.swing.dur;if(this.swing.t>=1)this.swing=null;}
+  if(this.swing){const h=this.swing.hold;this.swing.t+=dt/this.swing.dur;if(h!=null&&this.swing.t>h)this.swing.t=h;if(this.swing.t>=1)this.swing=null;}
   if(this.split>0)this.split-=dt;
   this.pose(dt);}
  pose(dt){const R=this.rig;R.reset();const sp=this.vel.length(),k=Math.min(1,sp/5);this.phase+=dt*(4+sp*2.4);
@@ -372,7 +372,7 @@ function doServe(srv,power,aim){// pegarle al saque en el punto más alto
  if(q<faultChance){tz=sideSign*(SVC+.3+Math.random()*.6);}
  const sp=srv===P?30+power*22:(M.second?32:40+Math.random()*10);const dist=Math.hypot(tx-ball.p.x,tz-ball.p.z);
  const v=solveShot(ball.p,tx,tz,dist/sp*1.12,M.second?.8:.25,.06);hitBall(srv,v,M.second?.8:.25,sp);ball.serve=true;sfx.hit(.9);}
-function hitBall(who,v,spin,kmh){$('help').textContent='';(who===P?A:P).splitStep();ball.v.copy(v);ball.spin=spin;ball.lastHit=who;ball.bounces=0;ball.netHit=false;ball.inPlay=true;ball.side=who.face<0?1:-1;
+function hitBall(who,v,spin,kmh){if(who===A){P.passT=null;P.nearT=null;}$('help').textContent='';(who===P?A:P).splitStep();ball.v.copy(v);ball.spin=spin;ball.lastHit=who;ball.bounces=0;ball.netHit=false;ball.inPlay=true;ball.side=who.face<0?1:-1;
  $('spd').textContent=Math.round(v.length()*3.6);M.state='rally';plan();}
 // después de cada golpe: el rival calcula dónde va a picar y corre a buscarla
 let plan_={};
@@ -387,26 +387,42 @@ function plan(){const tr=predict(ball,4);const rec=ball.lastHit===P?A:P;plan_={t
  const other=ball.lastHit;other.target.set(other.pos.x*.4,0,other.face<0?HL+.5:-HL-.5);}
 
 // ======================= GOLPE DEL JUGADOR (cámara) =======================
-let swingQ=null;// swing pedido por la cámara o el teclado
+// La demora cámara+detector es de ~0,15–0,25 s: el jugador se prepara solo, tu movimiento dispara la descarga,
+// y si la pelota ya pasó hace poco (golpe "tarde") igual le pegás.
+let swingQ=null;
+function etaP(now){return P.planT?P.planT-now:9;}
 function userSwing(power,dirX){if(M.state==='end'){newMatch();return;}if(!AC){try{AC=new AudioContext();}catch(e){}}
- const now=performance.now()/1000;if(swingQ&&now-swingQ.t<.35)return;swingQ={t:now,power,dirX};
+ const now=performance.now()/1000;if(swingQ&&now-swingQ.t<.3)return;flashSwing(power);
  if(M.state==='serve'&&M.server===0&&ball.held===P){toss(P);P.pendServe={power,aim:Math.max(-1,Math.min(1,dirX))};return;}
- // animación inmediata del golpe
- const type=P.shot||'fh';const eta=P.planT?P.planT-now:1;P.startSwing(type,Math.max(.35,Math.min(.7,(eta+.05)/.55)));}
-function tryPlayerHit(now){if(!ball.inPlay||ball.lastHit===P)return;const cp=P.contactPoint(P.shot||'fh');const d=ball.p.distanceTo(cp);
- const near=d<1.35&&ball.p.y>.15&&ball.p.y<2.4;if(!near)return;
- if(!swingQ||now-swingQ.t>.6)return;// no pegó: hiciste el golpe demasiado temprano
- if(ball.bounces===0&&Math.abs(ball.p.z)>6&&!ball.serve){}
- if(ball.serve&&ball.bounces===0)return;// el saque tiene que picar
- // timing: comparamos cuándo hizo el golpe con el momento ideal (llegada de la pelota)
- const ideal=now-.3;const off=swingQ.t-ideal;// negativo = temprano
- const q=Math.max(0,1-Math.abs(off)/.45);const early=off<-.1,late=off>.12;
- timingMsg(q>.75?'¡PERFECTO!':early?'TEMPRANO':late?'TARDE':'¡BIEN!',q>.75?'#c8f03c':'#ffd166');
- // dirección: temprano = cruzado, tarde = paralelo (derecha de diestro)
- const fh=(P.shot||'fh')==='fh';let aim=(keyAim!==0?keyAim:0)+(fh?1:-1)*(early?-1:late?1:0)*.7+swingQ.dirX*.4;aim=Math.max(-1.2,Math.min(1.2,aim));
- const power=swingQ.power;let tx=aim*SW/2*.75+(Math.random()-.5)*(.6+(1-q)*2.2),tz=-(HL-1.4-(1-power)*3)+(Math.random()-.5)*(.6+(1-q)*2.5);
- const sp=17+power*17+q*4;const spin=.5+power*.5;const dist=Math.hypot(tx-ball.p.x,tz-ball.p.z);
- const v=solveShot(ball.p,tx,tz,Math.max(.6,dist/sp*1.15),spin);hitBall(P,v,spin,sp);sfx.hit(power);swingQ=null;ball.serve=false;}
+ const coming=ball.inPlay&&ball.lastHit===A&&!(ball.serve&&ball.bounces===0);
+ const eta=etaP(now);
+ // golpe tarde: la pelota pasó hace muy poco y todavía está al alcance
+ if(coming&&P.passT&&now-P.passT<.4&&ball.p.distanceTo(P.contactPoint(P.shot||'fh'))<3.2){swingQ={t:now,power,dirX,eta:-(now-P.passT)};releaseSwing(.18);doPlayerHit(now);return;}
+ swingQ={t:now,power,dirX,eta};
+ releaseSwing(Math.max(.2,Math.min(.6,eta+.08)));}
+// descarga del golpe: si estaba preparado, sigue desde la preparación; si no, golpe completo
+function releaseSwing(toContact){const type=P.shot||'fh';
+ if(P.swing&&P.swing.hold!=null){P.swing.hold=null;P.swing.dur=Math.max(.25,(toContact)/.13);}
+ else P.startSwing(type,Math.max(.3,Math.min(.75,toContact/.55)));}
+function tryPlayerHit(now){if(!ball.inPlay||ball.lastHit===P)return;if(ball.serve&&ball.bounces===0)return;
+ const cp=P.contactPoint(P.shot||'fh');const d=ball.p.distanceTo(cp);
+ // registro del momento en que la pelota pasa por la zona de golpe
+ if(d<1.5)P.nearT=now;if(P.nearT&&d>1.5&&now-P.nearT<.05&&!P.passT)P.passT=now;
+ if(!swingQ||now-swingQ.t>.9)return;
+ if(d<1.45&&ball.p.y>.12&&ball.p.y<2.5)doPlayerHit(now);}
+function doPlayerHit(now){if(!swingQ)return;
+ // timing: lo ideal es mover el brazo ~0,12 s antes de que llegue (compensa la demora de la cámara)
+ const off=.12-swingQ.eta;// positivo = tarde, negativo = temprano
+ const q=Math.max(0,1-Math.abs(off)/.5);const early=off<-.14,late=off>.14;
+ timingMsg(q>.78?'¡PERFECTO!':early?'TEMPRANO':late?'TARDE':'¡BIEN!',q>.78?'#c8f03c':'#ffd166');
+ const fh=(P.shot||'fh')==='fh';let aim=(keyAim!==0?keyAim:0)+(fh?1:-1)*Math.max(-1,Math.min(1,off/.3))*.8+swingQ.dirX*.35;aim=Math.max(-1.2,Math.min(1.2,aim));
+ const power=swingQ.power;let tx=aim*SW/2*.75+(Math.random()-.5)*(.5+(1-q)*2),tz=-(HL-1.4-(1-power)*3)+(Math.random()-.5)*(.5+(1-q)*2.2);
+ const sp=17+power*17+q*5;const spin=.5+power*.5;const dist=Math.hypot(tx-ball.p.x,tz-ball.p.z);
+ const v=solveShot(ball.p,tx,tz,Math.max(.6,dist/sp*1.15),spin);hitBall(P,v,spin,sp);sfx.hit(power);swingQ=null;ball.serve=false;P.passT=null;P.nearT=null;}
+// preparación automática cuando la pelota se acerca
+function autoPrep(now){if(!ball.inPlay||ball.lastHit!==A||(ball.serve&&ball.bounces===0&&false))return;const eta=etaP(now);
+ if(eta<.75&&eta>.05&&!P.swing&&!swingQ){P.startSwing(P.shot||'fh',.9);P.swing.hold=.42;}}
+function flashSwing(p){const e=$('timing');if(e.style.opacity==='1')return;e.textContent='¡GOLPE! '+Math.round(p*100)+'%';e.style.color='#9ad1ff';e.style.opacity=1;clearTimeout(msgT);msgT=setTimeout(()=>e.style.opacity=0,500);}
 let keyAim=0;
 
 // ======================= RIVAL (IA) =======================
@@ -457,7 +473,7 @@ function update(dt){const now=performance.now()/1000;M.stateT+=dt;
  P.update(dt);A.update(dt);
  // pelota
  if(!ball.held){const n=4;for(let i=0;i<n;i++)stepBall(ball,dt/n,onEvent);}
- if(ball.inPlay){tryPlayerHit(now);aiUpdate(now);
+ if(ball.inPlay){autoPrep(now);tryPlayerHit(now);aiUpdate(now);if(P.swing&&P.swing.hold!=null&&(ball.lastHit===P||etaP(now)<-.6))P.swing.hold=null;
   // pasó al jugador sin que le pegue
   if(ball.lastHit===A&&ball.p.z>HL+4.5)awardPoint(1,'NO LLEGASTE');if(ball.lastHit===P&&ball.p.z<-HL-4.5)awardPoint(0,'¡GANADOR!');}
  else aiUpdate(now);
@@ -473,23 +489,24 @@ function update(dt){const now=performance.now()/1000;M.stateT+=dt;
  sky.position.copy(camera.position);}
 
 // ======================= DETECCIÓN DEL GOLPE =======================
+let SW_TH=2.8;
 let video=null,pose=null,fps=0,fpsN=0,fpsT=performance.now();
-const body={present:false,off:0,cx:null,wr:{15:[],16:[]},lastSwing:0,lm:null};
+const body={present:false,off:0,cx:null,wr:{15:[],16:[],13:[],14:[]},lastSwing:0,lm:null,sp:0};
 function onList(list){fpsN++;const n=performance.now();if(n-fpsT>1000){fps=Math.round(fpsN*1000/(n-fpsT));fpsN=0;fpsT=n;}
  const lm=pickPerson(list,true);body.lm=lm;if(!lm){body.present=false;return;}const I=pinfo(lm);if(!I.ok){body.present=false;return;}body.present=true;
  const mx=1-I.sx;if(body.cx==null)body.cx=mx;body.off=(mx-body.cx)/I.torso;if(Math.abs(body.off)<.3)body.cx+=(mx-body.cx)*.01;
  const t=n/1000;let best=null;
- for(const w of[15,16]){const v=lm[w].visibility==null?1:lm[w].visibility;const h=body.wr[w];if(v<.3){h.length=0;continue;}
+ for(const w of[15,16,13,14]){const v=lm[w].visibility==null?1:lm[w].visibility;const h=body.wr[w];if(v<.3){h.length=0;continue;}
   // muñeca en unidades de "torso" (no importa si estás cerca o lejos de la cámara)
   h.push({t,x:((1-lm[w].x)-mx)/I.torso,y:(lm[w].y-I.sy)/I.torso});while(h.length&&t-h[0].t>.12)h.shift();
   if(h.length>=2){const a=h[0],b=h[h.length-1],dt=b.t-a.t;if(dt>.03){const vx=(b.x-a.x)/dt,vy=(b.y-a.y)/dt,sp=Math.hypot(vx,vy);if(!best||sp>best.sp)best={sp,vx,vy};}}}
- if(best&&best.sp>4.2&&t-body.lastSwing>.45){body.lastSwing=t;const power=Math.max(0,Math.min(1,(best.sp-4.2)/7));userSwing(power,Math.sign(best.vx)*Math.min(1,Math.abs(best.vx)/8));}}
+ body.sp=best?best.sp:0;if(best&&best.sp>SW_TH&&t-body.lastSwing>.4){body.lastSwing=t;const power=Math.max(0,Math.min(1,(best.sp-SW_TH)/6));userSwing(power,Math.sign(best.vx)*Math.min(1,Math.abs(best.vx)/8));}}
 function camStep(){if(pose&&video&&video.readyState>=2){if(pose.worker)pose.send(video);}}
 function camLoop(){if(video&&video.requestVideoFrameCallback){const f=()=>{camStep();video.requestVideoFrameCallback(f);};video.requestVideoFrameCallback(f);}else{const f=()=>{camStep();requestAnimationFrame(f);};f();}}
 const cctx=$('cam').getContext('2d');
 function drawCam(){if(!video||!video.videoWidth)return;const c=$('cam');c.style.display='block';cctx.save();cctx.translate(c.width,0);cctx.scale(-1,1);cctx.drawImage(video,0,0,c.width,c.height);cctx.restore();
  if(body.lm){cctx.strokeStyle='#c8f03c';cctx.lineWidth=3;for(const [a,b] of[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24]]){cctx.beginPath();cctx.moveTo((1-body.lm[a].x)*c.width,body.lm[a].y*c.height);cctx.lineTo((1-body.lm[b].x)*c.width,body.lm[b].y*c.height);cctx.stroke();}}
- cctx.fillStyle='#fff';cctx.font='bold 16px sans-serif';cctx.fillText(fps+' fps',8,20);}
+ cctx.fillStyle='rgba(0,0,0,.5)';cctx.fillRect(0,c.height-14,c.width,14);const k=Math.min(1,body.sp/(SW_TH*2));cctx.fillStyle=body.sp>SW_TH?'#c8f03c':'#9ad1ff';cctx.fillRect(0,c.height-14,c.width*k,14);cctx.fillStyle='#fff';cctx.fillRect(c.width*.5,c.height-16,2,16);cctx.font='bold 16px sans-serif';cctx.fillText(fps+' fps · brazo',8,20);}
 let detP=null,detMsg='';
 function preload(){detP=makeWorkerDetector(onList,t=>detMsg=t);detP.catch(()=>{});}
 preload();
@@ -515,7 +532,7 @@ Promise.all([loader.loadAsync(BASE+'dev/examples/models/gltf/readyplayer.me.glb'
  P=new Player(rpm,'Vos',-1,false);A=new Player(mic,'Michelle',1,true);
  $('loading').style.display='none';$('menu').style.display='block';$('fs').style.display='block';updBoard();
  P.pos.set(.8,0,HL+.25);A.pos.set(-2,0,-HL-.6);P.target.copy(P.pos);A.target.copy(A.pos);ball.p.set(.5,1,HL);
- let last=performance.now();function frame(n){const dt=Math.min(.033,(n-last)/1000);last=n;update(dt);if(M.state==='intro'){P.update(dt);A.update(dt);const t=n/4000;camera.position.set(Math.sin(t)*14,6,Math.cos(t)*18+4);camera.lookAt(0,.5,0);sky.position.copy(camera.position);}drawCam();renderer.render(scene,camera);requestAnimationFrame(frame);}
+ let last=performance.now(),rN=0,rT=performance.now(),slow=0;function frame(n){const dt=Math.min(.033,(n-last)/1000);last=n;rN++;if(n-rT>1000){const f=rN*1000/(n-rT);rN=0;rT=n;window.__rfps=Math.round(f);if(f<45&&PR>.6&&!document.hidden){if(++slow>=2){PR=Math.max(.6,PR-.15);renderer.setPixelRatio(PR);resize();slow=0;}}else slow=0;}update(dt);if(M.state==='intro'){P.update(dt);A.update(dt);const t=n/4000;camera.position.set(Math.sin(t)*14,6,Math.cos(t)*18+4);camera.lookAt(0,.5,0);sky.position.copy(camera.position);}drawCam();renderer.render(scene,camera);requestAnimationFrame(frame);}
  requestAnimationFrame(frame);
 }).catch(e=>{$('loading').textContent='No se pudo cargar: '+e.message;});
 window.__dbg={renderer,scene,crowd,heads,sun,camera,get msgText(){return $('msg').textContent},get P(){return P},get A(){return A},ball,M,userSwing,solveShot,predict,stepBall,onEvent,body,onList,THREE};
