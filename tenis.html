@@ -217,13 +217,13 @@ function stepBall(b,dt,ev){
 // predice la trayectoria (para que los jugadores corran a buscarla)
 function predict(b,T){const c={p:b.p.clone(),v:b.v.clone(),spin:b.spin,netHit:b.netHit};const out=[];let bounces=0;for(let t=0;t<T;t+=1/120){stepBall(c,1/120,e=>{if(e==='bounce')bounces++;});out.push({t,p:c.p.clone(),v:c.v.clone(),b:bounces});if(bounces>=2)break;}return out;}
 // calcula la velocidad inicial para que la pelota pique en (tx,tz) con tiempo T y efecto spin, pasando la red
-function solveShot(p0,tx,tz,T,spin){
+function solveShot(p0,tx,tz,T,spin,margin){margin=margin??.25;
  for(let tries=0;tries<6;tries++){
   const v=new THREE.Vector3((tx-p0.x)/T,(0-p0.y+.5*G*T*T)/T,(tz-p0.z)/T);
   for(let it=0;it<8;it++){const c={p:p0.clone(),v:v.clone(),spin,netHit:true};let tl=0,land=null,netY=null;
    for(let t=0;t<4;t+=1/240){const pz=c.p.z;stepBall(c,1/240);if((pz>0)!==(c.p.z>0))netY=c.p.y;if(c.p.y<=BR+.001&&c.v.y>0){land=c.p.clone();tl=t;break;}if(c.p.y<=BR+.0005){land=c.p.clone();tl=t;break;}}
    if(!land)break;const ex=tx-land.x,ez=tz-land.z;v.x+=ex/T*.9;v.z+=ez/T*.9;v.y+=(T-tl)*G*.45;
-   if(Math.abs(ex)<.03&&Math.abs(ez)<.03&&Math.abs(T-tl)<.02){if(netY!==null&&netY<netH(tx*.5)+.25){break;}return v;}
+   if(Math.abs(ex)<.03&&Math.abs(ez)<.03&&Math.abs(T-tl)<.02){if(netY!==null&&netY<netH(tx*.5)+margin){break;}return v;}
    if(it===7){if(netY===null||netY>=netH(0)+.2)return v;}}
   T*=1.15;}
  return new THREE.Vector3((tx-p0.x)/T,(0-p0.y+.5*G*T*T)/T+1.5,(tz-p0.z)/T);
@@ -334,7 +334,7 @@ function doServe(srv,power,aim){// pegarle al saque en el punto más alto
  const q=Math.random();const faultChance=srv===P?.06+power*.08:(M.second?.03:.12);
  if(q<faultChance){tz=sideSign*(SVC+.3+Math.random()*.6);}
  const sp=srv===P?30+power*22:(M.second?32:40+Math.random()*10);const dist=Math.hypot(tx-ball.p.x,tz-ball.p.z);
- const v=solveShot(ball.p,tx,tz,dist/sp*1.12,M.second?.8:.25);hitBall(srv,v,M.second?.8:.25,sp);ball.serve=true;sfx.hit(.9);}
+ const v=solveShot(ball.p,tx,tz,dist/sp*1.12,M.second?.8:.25,.06);hitBall(srv,v,M.second?.8:.25,sp);ball.serve=true;sfx.hit(.9);}
 function hitBall(who,v,spin,kmh){ball.v.copy(v);ball.spin=spin;ball.lastHit=who;ball.bounces=0;ball.netHit=false;ball.inPlay=true;ball.side=who.face<0?1:-1;
  $('spd').textContent=Math.round(v.length()*3.6);M.state='rally';plan();}
 // después de cada golpe: el rival calcula dónde va a picar y corre a buscarla
@@ -467,14 +467,14 @@ $('fs').onclick=()=>{try{document.fullscreenElement?document.exitFullscreen():do
 const loader=new GLTFLoader();const BASE='https://cdn.jsdelivr.net/gh/mrdoob/three.js@';
 Promise.all([loader.loadAsync(BASE+'dev/examples/models/gltf/readyplayer.me.glb'),loader.loadAsync(BASE+'r160/examples/models/gltf/Michelle.glb')]).then(([rpm,mic])=>{
  // al jugador le ponemos ropa blanca de tenis
- rpm.scene.traverse(o=>{if(o.isMesh&&/Outfit|Top|Bottom/i.test(o.name)){o.material=o.material.clone();o.material.color=new THREE.Color('#f4f4f4');}if(o.isMesh&&/Hat|Headwear/i.test(o.name))o.visible=false;});
+ rpm.scene.traverse(o=>{if(o.isMesh&&/Outfit_(Top|Bottom)/i.test(o.name)){o.material=o.material.clone();o.material.map=null;o.material.color=new THREE.Color(/Top/.test(o.name)?'#fbfbfb':'#f2f2f2');o.material.roughness=.8;o.material.needsUpdate=true;}if(o.isMesh&&/Hat|Headwear/i.test(o.name))o.visible=false;});
  P=new Player(rpm,'Vos',-1,false);A=new Player(mic,'Michelle',1,true);
  $('loading').style.display='none';$('menu').style.display='block';$('fs').style.display='block';updBoard();
  P.pos.set(.8,0,HL+.25);A.pos.set(-2,0,-HL-.6);P.target.copy(P.pos);A.target.copy(A.pos);ball.p.set(.5,1,HL);
  let last=performance.now();function frame(n){const dt=Math.min(.033,(n-last)/1000);last=n;update(dt);if(M.state==='intro'){P.update(dt);A.update(dt);const t=n/4000;camera.position.set(Math.sin(t)*14,6,Math.cos(t)*18+4);camera.lookAt(0,.5,0);sky.position.copy(camera.position);}drawCam();renderer.render(scene,camera);requestAnimationFrame(frame);}
  requestAnimationFrame(frame);
 }).catch(e=>{$('loading').textContent='No se pudo cargar: '+e.message;});
-window.__dbg={get P(){return P},get A(){return A},ball,M,userSwing,solveShot,predict,stepBall,onEvent,body,onList,THREE};
+window.__dbg={get msgText(){return $('msg').textContent},get P(){return P},get A(){return A},ball,M,userSwing,solveShot,predict,stepBall,onEvent,body,onList,THREE};
 </script>
 </body>
 </html>
