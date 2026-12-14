@@ -525,8 +525,9 @@ function onList(list){fpsN++;const n=performance.now();if(n-fpsT>1000){fps=Math.
  const t=n/1000;let best=null;
  for(const w of[15,16,13,14]){const v=lm[w].visibility==null?1:lm[w].visibility;const h=body.wr[w];if(v<.3){h.length=0;continue;}
   // muñeca en unidades de "torso" (no importa si estás cerca o lejos de la cámara)
-  h.push({t,x:((1-lm[w].x)-mx)/I.torso,y:(lm[w].y-I.sy)/I.torso});while(h.length&&t-h[0].t>.12)h.shift();
-  if(h.length>=2){const a=h[0],b=h[h.length-1],dt=b.t-a.t;if(dt>.03){const vx=(b.x-a.x)/dt,vy=(b.y-a.y)/dt,sp=Math.hypot(vx,vy);if(!best||sp>best.sp)best={sp,vx,vy};}}}
+  h.push({t,x:((1-lm[w].x)-mx)/I.torso,y:(lm[w].y-I.sy)/I.torso});while(h.length>2&&t-h[1].t>.09)h.shift();while(h.length&&t-h[0].t>.35)h.shift();
+  // funciona con cámara lenta: compara con el cuadro de hace ~0,09 s o el anterior (hasta 0,35 s), no exige 2 cuadros en 0,12 s
+  if(h.length>=2){const a=h[0],b=h[h.length-1],dt=b.t-a.t;if(dt>.025){const vx=(b.x-a.x)/dt,vy=(b.y-a.y)/dt,sp=Math.hypot(vx,vy);if(!best||sp>best.sp)best={sp,vx,vy};}}}
  body.sp=best?best.sp:0;if(best&&best.sp>SW_TH&&t-body.lastSwing>.4){body.lastSwing=t;if(window.__swLog)__swLog.push({vt:video&&video.currentTime,sp:best.sp,wall:t});const power=Math.max(0,Math.min(1,(best.sp-SW_TH)/6));userSwing(power,Math.sign(best.vx)*Math.min(1,Math.abs(best.vx)/8));}}
 function camStep(){if(pose&&video&&video.readyState>=2){if(pose.worker)pose.send(video);}}
 function camLoop(){if(video&&video.requestVideoFrameCallback){const f=()=>{camStep();video.requestVideoFrameCallback(f);};video.requestVideoFrameCallback(f);}else{const f=()=>{camStep();requestAnimationFrame(f);};f();}}
@@ -559,7 +560,10 @@ Promise.all([loader.loadAsync(BASE+'dev/examples/models/gltf/readyplayer.me.glb'
  P=new Player(rpm,'Vos',-1,false);A=new Player(mic,'Michelle',1,true);
  $('loading').style.display='none';$('menu').style.display='block';$('fs').style.display='block';updBoard();
  P.pos.set(.8,0,HL+.25);A.pos.set(-2,0,-HL-.6);P.target.copy(P.pos);A.target.copy(A.pos);ball.p.set(.5,1,HL);
- let last=performance.now(),rN=0,rT=performance.now(),slow=0;function frame(n){const dt=Math.min(.033,(n-last)/1000);last=n;rN++;if(n-rT>1000){const f=rN*1000/(n-rT);rN=0;rT=n;window.__rfps=Math.round(f);if(f<45&&PR>.6&&!document.hidden){if(++slow>=2){PR=Math.max(.6,PR-.15);renderer.setPixelRatio(PR);resize();slow=0;}}else slow=0;}update(dt);if(M.state==='intro'){P.update(dt);A.update(dt);const t=n/4000;camera.position.set(Math.sin(t)*14,6,Math.cos(t)*18+4);camera.lookAt(0,.5,0);sky.position.copy(camera.position);}drawCam();renderer.render(scene,camera);requestAnimationFrame(frame);}
+ let last=performance.now(),rN=0,rT=performance.now(),slow=0;function frame(n){const dt=Math.min(.033,(n-last)/1000);last=n;rN++;if(n-rT>1000){const f=rN*1000/(n-rT);rN=0;rT=n;window.__rfps=Math.round(f);if(f<45&&PR>.6&&!document.hidden){if(++slow>=2){PR=Math.max(.6,PR-.15);renderer.setPixelRatio(PR);resize();slow=0;}}else slow=0;}update(dt);if(M.state==='intro'){P.update(dt);A.update(dt);const t=n/4000;camera.position.set(Math.sin(t)*14,6,Math.cos(t)*18+4);camera.lookAt(0,.5,0);sky.position.copy(camera.position);}drawCam();
+  // si el detector va lento, le dejamos más GPU: sombras a la mitad de frecuencia y menos resolución
+  const busy=pose&&pose.ms>30;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=!busy||(rN&1)===0;if(busy&&PR>1){PR=1;renderer.setPixelRatio(PR);resize();}
+  renderer.render(scene,camera);requestAnimationFrame(frame);}
  requestAnimationFrame(frame);
 }).catch(e=>{$('loading').textContent='No se pudo cargar: '+e.message;});
 window.__dbg={async testVideo(v){video=v;pose=await detP;camLoop();return pose;},get det(){return pose},get fps(){return fps},CLIPS,renderer,scene,crowd,heads,sun,camera,get msgText(){return $('msg').textContent},get P(){return P},get A(){return A},ball,M,userSwing,solveShot,predict,stepBall,onEvent,body,onList,THREE};
