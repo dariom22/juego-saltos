@@ -276,11 +276,11 @@ class Player{
   this.root.position.y=-.06-.04*(1-k)+Math.abs(Math.sin(ph))*.05*k;
   // piernas: posición de espera con rodillas flexionadas + carrera
   for(const [up,lo,ft,sd,sg] of[['LeftUpLeg','LeftLeg','LeftFoot',-1,1],['RightUpLeg','RightLeg','RightFoot',1,-1]]){
-   const sw=sn*sg*.75*k;const th=this.W(sd*.22+mv.x*sw,-1,.28+mv.z*sw);const lift=Math.max(0,-sn*sg)*k;const sh=this.W(sd*.05-mv.x*lift*.8,-1,-.25-mv.z*lift*.9);R.aim(up,lo,th);R.aim(lo,ft,sh);}
+   const sw=sn*sg*.75*k;const th=this.W(sd*.28+mv.x*sw,-1,.42+mv.z*sw);const lift=Math.max(0,-sn*sg)*k;const sh=this.W(sd*.06-mv.x*lift*.8,-1,-.38-mv.z*lift*.9);R.aim(up,lo,th);R.aim(lo,ft,sh);}
   // tronco: inclinado hacia adelante + giro del golpe
   const s=this.swing?swingPose(this.swing.type,this.swing.t):null;
   R.rotWorld('Spine',this.W(1,0,0),-.18-.1*k);
-  const tw=(s?s.tw:0)*this.face*-1;R.rotWorld('Spine1',UP,tw*.5);R.rotWorld('Spine2',UP,tw*.5);
+  const tw=(s?s.tw:0)*this.face*-1;R.rotWorld('Spine',UP,tw*.35);R.rotWorld('Spine1',UP,tw*.4);R.rotWorld('Spine2',UP,tw*.4);
   // brazos
   if(s){R.aim('RightArm','RightForeArm',this.W(...s.ua));R.aim('RightForeArm','RightHand',this.W(...s.fa));R.aim('LeftArm','LeftForeArm',this.W(...s.la));R.aim('LeftForeArm','LeftHand',this.W(s.la[0]*.6+.3,s.la[1]*.5,s.la[2]+.3));}
   else{const a=sn*.5*k;R.aim('RightArm','RightForeArm',this.W(.35,-.75,.35+a));R.aim('RightForeArm','RightHand',this.W(-.05,-.15,1));R.aim('LeftArm','LeftForeArm',this.W(-.3,-.7,.4-a));R.aim('LeftForeArm','LeftHand',this.W(.45,-.15,1));}
@@ -335,7 +335,7 @@ function doServe(srv,power,aim){// pegarle al saque en el punto más alto
  if(q<faultChance){tz=sideSign*(SVC+.3+Math.random()*.6);}
  const sp=srv===P?30+power*22:(M.second?32:40+Math.random()*10);const dist=Math.hypot(tx-ball.p.x,tz-ball.p.z);
  const v=solveShot(ball.p,tx,tz,dist/sp*1.12,M.second?.8:.25,.06);hitBall(srv,v,M.second?.8:.25,sp);ball.serve=true;sfx.hit(.9);}
-function hitBall(who,v,spin,kmh){ball.v.copy(v);ball.spin=spin;ball.lastHit=who;ball.bounces=0;ball.netHit=false;ball.inPlay=true;ball.side=who.face<0?1:-1;
+function hitBall(who,v,spin,kmh){$('help').textContent='';ball.v.copy(v);ball.spin=spin;ball.lastHit=who;ball.bounces=0;ball.netHit=false;ball.inPlay=true;ball.side=who.face<0?1:-1;
  $('spd').textContent=Math.round(v.length()*3.6);M.state='rally';plan();}
 // después de cada golpe: el rival calcula dónde va a picar y corre a buscarla
 let plan_={};
@@ -381,8 +381,14 @@ function aiUpdate(now){
  const cp=A.contactPoint(A.shot);const d=ball.p.distanceTo(cp);
  if(d<1.1&&ball.bounces>=1&&ball.p.y>.2&&ball.p.y<2.2){
   // devolución con error humano
-  const tx=(Math.random()-.5)*SW*.8,tz=HL-1.6-Math.random()*3.5;const err=.5+Math.random()*.9;const sp=19+Math.random()*9;const spin=.5+Math.random()*.6;
-  const ex=tx+(Math.random()-.5)*err*2,ez=tz+(Math.random()-.5)*err*1.6;const dist=Math.hypot(ex-ball.p.x,ez-ball.p.z);
+  // como una jugadora real: le cuesta más si la pelota viene rápida o tuvo que correr
+  const inc=ball.v.length(),ran=A.vel.length();const diff=Math.min(1,Math.max(0,(inc-22)/14)*.7+Math.min(1,ran/6)*.5);
+  let tx=(Math.random()-.5)*SW*.75,tz=HL-1.6-Math.random()*3.5,sp=19+Math.random()*9;const spin=.5+Math.random()*.6;
+  const r=Math.random();
+  if(r<.07+.16*diff){// error no forzado: afuera, larga o a la red
+   const k=Math.random();if(k<.4)tx=Math.sign(Math.random()-.5)*(SW/2+.25+Math.random()*.9);else if(k<.8)tz=HL+.3+Math.random()*1.2;else{tz=1.2;sp=30;}}
+  else if(r<.3){tx=Math.sign(Math.random()-.5)*(SW/2-.5-Math.random()*.6);tz=HL-.8-Math.random()*1.2;sp+=5;}// buscando la línea
+  const err=.35+diff*.8;const ex=tx+(Math.random()-.5)*err*1.6,ez=tz+(Math.random()-.5)*err*1.2;const dist=Math.hypot(ex-ball.p.x,ez-ball.p.z);
   const v=solveShot(ball.p,ex,ez,Math.max(.7,dist/sp*1.15),spin);hitBall(A,v,spin,sp);sfx.hit(.6);ball.serve=false;}}
 
 // ======================= REGLAS =======================
