@@ -518,7 +518,7 @@ Promise.all([loader.loadAsync(BASE+'dev/examples/models/gltf/readyplayer.me.glb'
  let last=performance.now();function frame(n){const dt=Math.min(.033,(n-last)/1000);last=n;update(dt);if(M.state==='intro'){P.update(dt);A.update(dt);const t=n/4000;camera.position.set(Math.sin(t)*14,6,Math.cos(t)*18+4);camera.lookAt(0,.5,0);sky.position.copy(camera.position);}drawCam();renderer.render(scene,camera);requestAnimationFrame(frame);}
  requestAnimationFrame(frame);
 }).catch(e=>{$('loading').textContent='No se pudo cargar: '+e.message;});
-window.__dbg={get msgText(){return $('msg').textContent},get P(){return P},get A(){return A},ball,M,userSwing,solveShot,predict,stepBall,onEvent,body,onList,THREE};
+window.__dbg={renderer,scene,crowd,heads,sun,camera,get msgText(){return $('msg').textContent},get P(){return P},get A(){return A},ball,M,userSwing,solveShot,predict,stepBall,onEvent,body,onList,THREE};
 </script>
 </body>
 </html>
