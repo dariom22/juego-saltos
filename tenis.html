@@ -534,7 +534,11 @@ function onList(list){fpsN++;const n=performance.now();if(n-fpsT>1000){fps=Math.
    // La preparación (la mano se aleja del cuerpo) no dispara.
    const fwd=(Math.abs(vx)>Math.abs(vy)*.5&&(vx*a.x<0||Math.sign(b.x)!==Math.sign(a.x)))||(vy>0&&a.y<-.2);
    if(fwd&&(!best||sp>best.sp))best={sp,vx,vy};}}}
- body.sp=best?best.sp:0;if(best&&best.sp>SW_TH&&t-body.lastSwing>.4){body.lastSwing=t;if(window.__swLog)__swLog.push({vt:video&&video.currentTime,sp:best.sp,wall:t});const power=Math.max(0,Math.min(1,(best.sp-SW_TH)/6));userSwing(power,Math.sign(best.vx)*Math.min(1,Math.abs(best.vx)/8));}}
+ body.sp=best?best.sp:0;
+ // dos lecturas seguidas por encima del umbral (un salto aislado del detector no es un golpe)
+ const hot=best&&best.sp>SW_TH&&best.sp<30;body.hot=hot?(body.hot||0)+1:0;
+ if(hot&&(body.hot>=2||best.sp>SW_TH*2.2&&body.prevSp>SW_TH*.7)&&t-body.lastSwing>.4){body.lastSwing=t;if(window.__swLog)__swLog.push({vt:video&&video.currentTime,sp:best.sp,wall:t});const power=Math.max(0,Math.min(1,(best.sp-SW_TH)/6));userSwing(power,Math.sign(best.vx)*Math.min(1,Math.abs(best.vx)/8));}
+ body.prevSp=body.sp;}
 function camStep(){if(pose&&video&&video.readyState>=2){if(pose.worker)pose.send(video);}}
 function camLoop(){if(video&&video.requestVideoFrameCallback){const f=()=>{camStep();video.requestVideoFrameCallback(f);};video.requestVideoFrameCallback(f);}else{const f=()=>{camStep();requestAnimationFrame(f);};f();}}
 const cctx=$('cam').getContext('2d');
