@@ -276,6 +276,25 @@ function swingPose(type,t){const K=SW_K[type];let i=0;while(i<K.length-2&&t>K[i+
  const L=(x,y)=>x.map((v,j)=>v+(y[j]-v)*k),N=(x,y)=>(x||0)+((y||0)-(x||0))*k;
  return{hip:N(a.hip,b.hip),tr:N(a.tr,b.tr),lean:N(a.lean,b.lean),kn:N(a.kn,b.kn),ua:L(a.ua,b.ua),fa:L(a.fa,b.fa),rk:L(a.rk,b.rk),la:a.la&&b.la?L(a.la,b.la):null,two:a.two,jump:N(a.jump,b.jump)};}
 const READY={hip:0,tr:0,lean:.18,kn:.4,ua:[.35,-.7,.4],fa:[-.1,-.2,1],rk:[-.2,.35,1],la:[-.3,-.6,.6],jump:0};
+// ===== CLIPS DE MOVIMIENTO REAL =====
+// Extraídos de videos de tenis de dominio público (Wikimedia Commons) con MediaPipe Pose heavy (coordenadas 3D en metros):
+// derecha = tenista profesional en cancha; saque = secuencia completa trofeo → impacto → terminación.
+const CLIPS={};
+fetch('clips.json?v=8').then(r=>r.json()).then(J=>{for(const t in J){const k=J[t].k;CLIPS[t]={frames:J[t].f.map(a=>{const o={t:a[0],drop:a[1]};k.forEach((n,i)=>{const v=[a[2+i*3],a[3+i*3],a[4+i*3]].map(x=>x/100);const l=Math.hypot(...v)||1;o[n]=v.map(x=>x/l);});return o;})};}}).catch(e=>console.warn('clips',e));
+function sampleClip(clip,u){const F=clip.frames;const tc=u<.55?(u-.55)/.55*Math.min(1,-F[0].t):(u-.55)/.45*Math.min(.8,F[F.length-1].t);
+ let i=0;while(i<F.length-2&&F[i+1].t<tc)i++;const a=F[i],b=F[i+1];const k=Math.max(0,Math.min(1,(tc-a.t)/(b.t-a.t)));const o={};
+ for(const key in a){if(Array.isArray(a[key]))o[key]=a[key].map((v,j)=>v+(b[key][j]-v)*k);else o[key]=a[key]+(b[key]-a[key])*k;}return o;}
+const _pa=new THREE.Vector3(),_pb=new THREE.Vector3();
+function clipPose(pl,clip,u){const R=pl.rig;R.reset();const f=sampleClip(clip,u);const W=a=>pl.W(a[0],a[1],a[2]);
+ pl.root.position.y=-.03-f.drop*.9;
+ const align=(bone,a,b,tgt)=>{if(!R.b[a]||!R.b[b])return;R.b[a].getWorldPosition(_pa);R.b[b].getWorldPosition(_pb);const d=_pb.sub(_pa);d.y=0;d.normalize();const t=tgt.clone();t.y=0;t.normalize();R.rotWorld(bone,UP,Math.atan2(d.z*t.x-d.x*t.z,d.x*t.x+d.z*t.z));};
+ align('Hips','LeftUpLeg','RightUpLeg',W(f.hipL));
+ R.aim('LeftUpLeg','LeftLeg',W(f.lth));R.aim('LeftLeg','LeftFoot',W(f.lsh));R.aim('RightUpLeg','RightLeg',W(f.rth));R.aim('RightLeg','RightFoot',W(f.rsh));
+ R.aim('Spine','Neck',W(f.spine));align('Spine2','LeftArm','RightArm',W(f.shL));R.aim('Neck','Head',W(f.neck));
+ R.aim('RightArm','RightForeArm',W(f.rua));R.aim('RightForeArm','RightHand',W(f.rfa));R.aim('LeftArm','LeftForeArm',W(f.lua));R.aim('LeftForeArm','LeftHand',W(f.lfa));
+ const hand=R.b.RightHand.getWorldPosition(new THREE.Vector3());const rk=W(f.rfa).multiplyScalar(.6).add(W(f.rh)).normalize();
+ const face=pl.W(0,0,1);face.addScaledVector(rk,-face.dot(rk)).normalize();const xA=new THREE.Vector3().crossVectors(rk,face).normalize();
+ pl.racket.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xA,rk,face));pl.racket.position.copy(hand).addScaledVector(rk,-.06);}
 class Player{
  constructor(gltf,name,face,isAI){this.name=name;this.face=face;this.isAI=isAI;this.root=gltf.scene;scene.add(this.root);
   this.root.traverse(o=>{if(o.isMesh){o.castShadow=true;o.frustumCulled=false;}});
@@ -294,7 +313,15 @@ class Player{
   if(this.swing){const h=this.swing.hold;this.swing.t+=dt/this.swing.dur;if(h!=null&&this.swing.t>h)this.swing.t=h;if(this.swing.t>=1)this.swing=null;}
   if(this.split>0)this.split-=dt;
   this.pose(dt);}
- pose(dt){const R=this.rig;R.reset();const sp=this.vel.length(),k=Math.min(1,sp/5);this.phase+=dt*(4+sp*2.4);
+ // movimiento real capturado de video (MediaPipe 3D) para derecha y saque; mezcla suave con la pose base
+ pose(dt){const c=this.swing&&CLIPS[this.swing.type];if(!c)return this.basePose(dt);const u=this.swing.t;
+  const w=Math.min(1,u/.1,(1-u)/.15);let save=null;
+  if(w<1){this.basePose(dt);save=this.rig.rest.map(([b])=>b.quaternion.clone());save.y=this.root.position.y;save.rq=this.racket.quaternion.clone();save.rp=this.racket.position.clone();}
+  clipPose(this,c,u);
+  if(save){const e=w*w*(3-2*w);this.rig.rest.forEach(([b],i)=>b.quaternion.copy(save[i].slerp(b.quaternion,e)));this.root.position.y=save.y+(this.root.position.y-save.y)*e;this.root.updateMatrixWorld(true);
+   this.racket.quaternion.copy(save.rq.slerp(this.racket.quaternion,e));this.racket.position.copy(this.rig.b.RightHand.getWorldPosition(new THREE.Vector3())).addScaledVector(new THREE.Vector3(0,1,0).applyQuaternion(this.racket.quaternion),-.06);}
+  this.rkSm=new THREE.Vector3(0,1,0).applyQuaternion(this.racket.quaternion);}
+ basePose(dt){const R=this.rig;R.reset();const sp=this.vel.length(),k=Math.min(1,sp/5);this.phase+=dt*(4+sp*2.4);
   const s=this.swing?swingPose(this.swing.type,this.swing.t):READY;const sw=!!this.swing;
   const mv=new THREE.Vector3(-this.vel.x*this.face,0,this.vel.z*this.face);if(sp>.1)mv.normalize();
   const ph=this.phase,sn=Math.sin(ph);
@@ -500,7 +527,7 @@ function onList(list){fpsN++;const n=performance.now();if(n-fpsT>1000){fps=Math.
   // muñeca en unidades de "torso" (no importa si estás cerca o lejos de la cámara)
   h.push({t,x:((1-lm[w].x)-mx)/I.torso,y:(lm[w].y-I.sy)/I.torso});while(h.length&&t-h[0].t>.12)h.shift();
   if(h.length>=2){const a=h[0],b=h[h.length-1],dt=b.t-a.t;if(dt>.03){const vx=(b.x-a.x)/dt,vy=(b.y-a.y)/dt,sp=Math.hypot(vx,vy);if(!best||sp>best.sp)best={sp,vx,vy};}}}
- body.sp=best?best.sp:0;if(best&&best.sp>SW_TH&&t-body.lastSwing>.4){body.lastSwing=t;const power=Math.max(0,Math.min(1,(best.sp-SW_TH)/6));userSwing(power,Math.sign(best.vx)*Math.min(1,Math.abs(best.vx)/8));}}
+ body.sp=best?best.sp:0;if(best&&best.sp>SW_TH&&t-body.lastSwing>.4){body.lastSwing=t;if(window.__swLog)__swLog.push({vt:video&&video.currentTime,sp:best.sp,wall:t});const power=Math.max(0,Math.min(1,(best.sp-SW_TH)/6));userSwing(power,Math.sign(best.vx)*Math.min(1,Math.abs(best.vx)/8));}}
 function camStep(){if(pose&&video&&video.readyState>=2){if(pose.worker)pose.send(video);}}
 function camLoop(){if(video&&video.requestVideoFrameCallback){const f=()=>{camStep();video.requestVideoFrameCallback(f);};video.requestVideoFrameCallback(f);}else{const f=()=>{camStep();requestAnimationFrame(f);};f();}}
 const cctx=$('cam').getContext('2d');
@@ -535,7 +562,7 @@ Promise.all([loader.loadAsync(BASE+'dev/examples/models/gltf/readyplayer.me.glb'
  let last=performance.now(),rN=0,rT=performance.now(),slow=0;function frame(n){const dt=Math.min(.033,(n-last)/1000);last=n;rN++;if(n-rT>1000){const f=rN*1000/(n-rT);rN=0;rT=n;window.__rfps=Math.round(f);if(f<45&&PR>.6&&!document.hidden){if(++slow>=2){PR=Math.max(.6,PR-.15);renderer.setPixelRatio(PR);resize();slow=0;}}else slow=0;}update(dt);if(M.state==='intro'){P.update(dt);A.update(dt);const t=n/4000;camera.position.set(Math.sin(t)*14,6,Math.cos(t)*18+4);camera.lookAt(0,.5,0);sky.position.copy(camera.position);}drawCam();renderer.render(scene,camera);requestAnimationFrame(frame);}
  requestAnimationFrame(frame);
 }).catch(e=>{$('loading').textContent='No se pudo cargar: '+e.message;});
-window.__dbg={renderer,scene,crowd,heads,sun,camera,get msgText(){return $('msg').textContent},get P(){return P},get A(){return A},ball,M,userSwing,solveShot,predict,stepBall,onEvent,body,onList,THREE};
+window.__dbg={async testVideo(v){video=v;pose=await detP;camLoop();return pose;},get det(){return pose},get fps(){return fps},CLIPS,renderer,scene,crowd,heads,sun,camera,get msgText(){return $('msg').textContent},get P(){return P},get A(){return A},ball,M,userSwing,solveShot,predict,stepBall,onEvent,body,onList,THREE};
 </script>
 </body>
 </html>
