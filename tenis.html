@@ -358,7 +358,7 @@ function userSwing(power,dirX){if(M.state==='end'){newMatch();return;}if(!AC){tr
  const type=P.shot||'fh';const eta=P.planT?P.planT-now:1;P.startSwing(type,Math.max(.35,Math.min(.7,(eta+.05)/.55)));}
 function tryPlayerHit(now){if(!ball.inPlay||ball.lastHit===P)return;const cp=P.contactPoint(P.shot||'fh');const d=ball.p.distanceTo(cp);
  const near=d<1.35&&ball.p.y>.15&&ball.p.y<2.4;if(!near)return;
- if(!swingQ||now-swingQ.t>.75)return;// no pegó
+ if(!swingQ||now-swingQ.t>.6)return;// no pegó: hiciste el golpe demasiado temprano
  if(ball.bounces===0&&Math.abs(ball.p.z)>6&&!ball.serve){}
  if(ball.serve&&ball.bounces===0)return;// el saque tiene que picar
  // timing: comparamos cuándo hizo el golpe con el momento ideal (llegada de la pelota)
