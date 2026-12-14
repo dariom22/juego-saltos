@@ -57,6 +57,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0b1a2a;font-family:"B
  <h1>Tenis <span>3D</span></h1>
  <p>Parate frente a la cámara, a 2 o 3 metros, con espacio para mover el brazo.</p>
  <p><b>Hacé el movimiento del golpe con el brazo</b> cuando la pelota llega a tu jugador.<br>Más rápido = más fuerte · Antes = cruzada · Más tarde = paralela</p>
+ <p>✋ <b>La cámara ve tu mano y tu muñeca:</b> la pelota va hacia donde apuntan tus dedos, y si soltás la muñeca al pegar (latigazo) sale con más efecto. Con la mano abierta, frente a la cámara, la detecta mejor.</p>
  <p>Para sacar, hacé un golpe cuando te toque. Partido a <b>4 games</b>.</p>
  <button class="btn" id="btn">▶ Jugar</button>
  <p id="imsg"></p>
@@ -115,27 +116,30 @@ function pickPerson(list,free){
 
 // ---- detector en un hilo aparte (worker): no compite con el dibujo del juego ----
 function makeWorkerDetector(onList,status){return new Promise((ok,ko)=>{
+ // cuerpo (PoseLandmarker lite) + manos (HandLandmarker, 21 puntos por mano) en el mismo hilo aparte
  const code=`self.importScripts=(...urls)=>{for(const u of urls){const x=new XMLHttpRequest();x.open('GET',u,false);x.send();(0,eval)(x.responseText+'\\n//# sourceURL='+u);}};
-let lmk=null,last=0;
+let lmk=null,hlk=null,last=0;
 self.onmessage=async e=>{const m=e.data;
  if(m.type==='init'){try{const vision=await import(m.base+'/vision_bundle.mjs');const fs=await vision.FilesetResolver.forVisionTasks(m.base+'/wasm');
-   const opt=d=>({baseOptions:{modelAssetPath:m.model,delegate:d},runningMode:'VIDEO',numPoses:1,minPoseDetectionConfidence:.5,minPosePresenceConfidence:.5,minTrackingConfidence:.5});
-   let gpu=true;try{lmk=await vision.PoseLandmarker.createFromOptions(fs,opt('GPU'));}catch(err){gpu=false;lmk=await vision.PoseLandmarker.createFromOptions(fs,opt('CPU'));}
-   self.postMessage({type:'ready',gpu});}catch(err){self.postMessage({type:'error',msg:String(err&&err.message||err)});}}
- else if(m.type==='frame'){let out=[],t0=performance.now();try{let ts=m.ts;if(ts<=last)ts=last+1;last=ts;const r=lmk.detectForVideo(m.bmp,ts);out=(r.landmarks||[]).map(l=>l.map(p=>[p.x,p.y,p.visibility?p.visibility:1]));}catch(err){}
-   try{m.bmp.close();}catch(err){}self.postMessage({type:'res',l:out,ms:performance.now()-t0});}
+   const mk=async(C,model,extra)=>{const o=d=>Object.assign({baseOptions:{modelAssetPath:model,delegate:d},runningMode:'VIDEO'},extra);try{return[await C.createFromOptions(fs,o('GPU')),true];}catch(err){return[await C.createFromOptions(fs,o('CPU')),false];}};
+   let g1,g2=false;[lmk,g1]=await mk(vision.PoseLandmarker,m.model,{numPoses:1,minPoseDetectionConfidence:.5,minPosePresenceConfidence:.5,minTrackingConfidence:.5});
+   try{[hlk,g2]=await mk(vision.HandLandmarker,m.hand,{numHands:2,minHandDetectionConfidence:.45,minHandPresenceConfidence:.45,minTrackingConfidence:.45});}catch(err){hlk=null;}
+   self.postMessage({type:'ready',gpu:g1,hands:!!hlk});}catch(err){self.postMessage({type:'error',msg:String(err&&err.message||err)});}}
+ else if(m.type==='frame'){let out=[],hs=[],t0=performance.now(),th=0;try{let ts=m.ts;if(ts<=last)ts=last+1;last=ts;const r=lmk.detectForVideo(m.bmp,ts);out=(r.landmarks||[]).map(l=>l.map(p=>[p.x,p.y,p.visibility?p.visibility:1]));
+   if(hlk){const t1=performance.now();const h=hlk.detectForVideo(m.bmp,ts);th=performance.now()-t1;hs=(h.landmarks||[]).map((l,i)=>({p:l.map(p=>[p.x,p.y]),c:(h.handednesses&&h.handednesses[i]&&h.handednesses[i][0])?h.handednesses[i][0].score:1}));}}catch(err){}
+   try{m.bmp.close();}catch(err){}self.postMessage({type:'res',l:out,h:hs,ms:performance.now()-t0,mh:th});}
 };`;
  let w;try{w=new Worker(URL.createObjectURL(new Blob([code],{type:'text/javascript'})),{type:'module'});}catch(e){return ko(e);}
- let waiting=false,lastMs=0;const to=setTimeout(()=>{w.terminate();ko(new Error('worker tardó demasiado'));},70000);
+ let waiting=false,lastMs=0,lastMh=0;const to=setTimeout(()=>{w.terminate();ko(new Error('worker tardó demasiado'));},90000);
  w.onerror=e=>{clearTimeout(to);ko(new Error('worker: '+(e.message||'error')));};
  w.onmessage=e=>{const m=e.data;
-  if(m.type==='ready'){clearTimeout(to);ok({worker:true,gpu:m.gpu,get ms(){return lastMs},send(v){if(waiting||!v.videoWidth)return;waiting=true;
-    createImageBitmap(v,{resizeWidth:256,resizeHeight:Math.round(256*v.videoHeight/v.videoWidth)}).then(b=>w.postMessage({type:'frame',bmp:b,ts:performance.now()},[b])).catch(()=>{waiting=false;});}});}
+  if(m.type==='ready'){clearTimeout(to);ok({worker:true,gpu:m.gpu,hands:m.hands,get ms(){return lastMs},get mh(){return lastMh},send(v){if(waiting||!v.videoWidth)return;waiting=true;
+    createImageBitmap(v,{resizeWidth:320,resizeHeight:Math.round(320*v.videoHeight/v.videoWidth)}).then(b=>w.postMessage({type:'frame',bmp:b,ts:performance.now()},[b])).catch(()=>{waiting=false;});}});}
   else if(m.type==='error'){clearTimeout(to);w.terminate();ko(new Error(m.msg));}
-  else if(m.type==='res'){waiting=false;lastMs=m.ms;onList(m.l.map(l=>l.map(p=>({x:p[0],y:p[1],visibility:p[2]}))));}
+  else if(m.type==='res'){waiting=false;lastMs=m.ms;lastMh=m.mh;onList(m.l.map(l=>l.map(p=>({x:p[0],y:p[1],visibility:p[2]}))),m.h.map(h=>({p:h.p.map(q=>({x:q[0],y:q[1]})),c:h.c})));}
  };
- status('Preparando el detector rápido…');
- w.postMessage({type:'init',base:'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14',model:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'});
+ status('Preparando el detector de cuerpo y manos…');
+ w.postMessage({type:'init',base:'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14',model:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',hand:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'});
 });}
 
 
@@ -350,6 +354,8 @@ class Player{
   R.rotWorld('Head',this.W(1,0,0),.15);
   // raqueta: sigue su propia curva (la cabeza "se atrasa" y después látigo), suavizada
   const hand=R.b.RightHand.getWorldPosition(new THREE.Vector3());const rk=this.W(...s.rk).normalize();
+  // tu muñeca mueve la raqueta del jugador mientras esperás la pelota
+  if(!this.isAI&&!sw&&body.handOK)rk.applyAxisAngle(this.W(0,0,1),body.wristSm*.9);
   if(!this.rkSm)this.rkSm=rk.clone();this.rkSm.lerp(rk,Math.min(1,dt*(sw?28:10))).normalize();
   const face=this.W(0,0,1);face.addScaledVector(this.rkSm,-face.dot(this.rkSm)).normalize();const xA=new THREE.Vector3().crossVectors(this.rkSm,face).normalize();
   const m=new THREE.Matrix4().makeBasis(xA,this.rkSm,face);this.racket.quaternion.setFromRotationMatrix(m);this.racket.position.copy(hand).addScaledVector(this.rkSm,-.06);}
@@ -442,9 +448,12 @@ function doPlayerHit(now){if(!swingQ)return;
  const off=.12-swingQ.eta;// positivo = tarde, negativo = temprano
  const q=Math.max(0,1-Math.abs(off)/.5);const early=off<-.14,late=off>.14;
  timingMsg(q>.78?'¡PERFECTO!':early?'TEMPRANO':late?'TARDE':'¡BIEN!',q>.78?'#c8f03c':'#ffd166');
- const fh=(P.shot||'fh')==='fh';let aim=(keyAim!==0?keyAim:0)+(fh?1:-1)*Math.max(-1,Math.min(1,off/.3))*.8+swingQ.dirX*.35;aim=Math.max(-1.2,Math.min(1.2,aim));
+ const fh=(P.shot||'fh')==='fh';let aim=(keyAim!==0?keyAim:0)+(fh?1:-1)*Math.max(-1,Math.min(1,off/.3))*.8+swingQ.dirX*.35;
+ // con la mano detectada: la pelota va hacia donde apuntan tus dedos al pegar
+ if(body.swingHand)aim+=Math.max(-1,Math.min(1,body.swingAim||0))*.7;aim=Math.max(-1.2,Math.min(1.2,aim));
+ const wristK=body.swingHand?Math.max(0,Math.min(1,((body.swingFlick||0)-3)/6)):0;// golpe de muñeca: más efecto liftado
  const power=swingQ.power;let tx=aim*SW/2*.75+(Math.random()-.5)*(.5+(1-q)*2),tz=-(HL-1.4-(1-power)*3)+(Math.random()-.5)*(.5+(1-q)*2.2);
- const sp=17+power*17+q*5;const spin=.5+power*.5;const dist=Math.hypot(tx-ball.p.x,tz-ball.p.z);
+ const sp=17+power*17+q*5+wristK*3;const spin=.5+power*.5+wristK*.6;if(wristK>.35)setTimeout(()=>timingMsg('¡CON MUÑECA! más efecto','#9ad1ff'),450);const dist=Math.hypot(tx-ball.p.x,tz-ball.p.z);
  const v=solveShot(ball.p,tx,tz,Math.max(.6,dist/sp*1.15),spin);hitBall(P,v,spin,sp);sfx.hit(power);swingQ=null;ball.serve=false;P.passT=null;P.nearT=null;}
 // preparación automática cuando la pelota se acerca
 function autoPrep(now){if(!ball.inPlay||ball.lastHit!==A||(ball.serve&&ball.bounces===0&&false))return;const eta=etaP(now);
@@ -518,33 +527,61 @@ function update(dt){const now=performance.now()/1000;M.stateT+=dt;
 // ======================= DETECCIÓN DEL GOLPE =======================
 let SW_TH=2.8;
 let video=null,pose=null,fps=0,fpsN=0,fpsT=performance.now();
-const body={present:false,off:0,cx:null,wr:{15:[],16:[],13:[],14:[]},lastSwing:0,lm:null,sp:0};
-function onList(list){fpsN++;const n=performance.now();if(n-fpsT>1000){fps=Math.round(fpsN*1000/(n-fpsT));fpsN=0;fpsT=n;}
+const body={present:false,off:0,cx:null,wr:{15:[],16:[],13:[],14:[]},lastSwing:0,lm:null,sp:0,hands:[],hpt:{},racket:16,wrist:0,wristSm:0,flick:0,handOK:false,act:{15:0,16:0}};
+// ===== MANOS Y MUÑECA =====
+// Cada mano detectada (21 puntos) se asigna a la muñeca del cuerpo más cercana. La mano de la raqueta se elige sola
+// (la que más golpes hace; sirve para zurdos). Ángulo de muñeca = giro de la mano (muñeca→nudillo del medio) respecto
+// del antebrazo (codo→muñeca). Golpe de muñeca (flick) = velocidad de ese ángulo.
+function handsStep(lm,hands,I){body.hands=hands;body.hpt={};const own={};
+ for(const h of hands){const w0=h.p[0];let bw=null,bd=1e9;for(const w of[15,16]){const d=Math.hypot(lm[w].x-w0.x,lm[w].y-w0.y);if(d<bd){bd=d;bw=w;}}
+  if(bw!=null&&bd<I.torso*.9*(I.sw?1:1)&&(!own[bw]||own[bw].c<h.c)){own[bw]=h;}}
+ for(const w of[15,16]){const h=own[w];if(!h)continue;const p=h.p;body.hpt[w]={x:(p[0].x+p[5].x+p[9].x+p[17].x)/4,y:(p[0].y+p[5].y+p[9].y+p[17].y)/4};h.side=w;}
+ const rw=body.racket,re=rw===16?14:13,h=own[rw];const now=performance.now()/1000;
+ if(h){// en la imagen espejada (como la ve el jugador)
+  const fx=-(lm[rw].x-lm[re].x),fy=lm[rw].y-lm[re].y,hx=-(h.p[9].x-h.p[0].x),hy=h.p[9].y-h.p[0].y;
+  let a=Math.atan2(fx*hy-fy*hx,fx*hx+fy*hy);a=Math.max(-1.4,Math.min(1.4,a));
+  const dt=Math.max(.02,now-(body.wT||now-.05));const prev=body.wristSm;body.wrist=a;body.wristSm+=(a-body.wristSm)*Math.min(1,dt*14);
+  const fl=Math.abs(body.wristSm-prev)/dt;body.flick=Math.max(fl,body.flick*Math.exp(-dt*6));body.wT=now;body.handOK=true;body.handT=now;
+  // hacia dónde apunta la mano (en la pantalla espejada): sirve para apuntar el golpe
+  body.handDirX=hx/Math.hypot(hx,hy);}
+ else if(now-(body.handT||0)>.3){body.handOK=false;body.flick*=.8;}}
+function noteSwingHand(w){if(w===15||w===16){body.act[w]++;const o=w===16?15:16;if(body.act[w]>=3&&body.act[w]>body.act[o]*2)body.racket=w;}}
+function onList(list,hands){fpsN++;const n=performance.now();if(n-fpsT>1000){fps=Math.round(fpsN*1000/(n-fpsT));fpsN=0;fpsT=n;}
  const lm=pickPerson(list,true);body.lm=lm;if(!lm){body.present=false;return;}const I=pinfo(lm);if(!I.ok){body.present=false;return;}body.present=true;
+ handsStep(lm,hands||[],I);
  const mx=1-I.sx;if(body.cx==null)body.cx=mx;body.off=(mx-body.cx)/I.torso;if(Math.abs(body.off)<.3)body.cx+=(mx-body.cx)*.01;
  const t=n/1000;let best=null;
  // salto brusco del cuerpo (otra persona, corte de imagen): se descarta la historia para no inventar golpes
  if(body.pmx!=null&&Math.abs(mx-body.pmx)/I.torso>.6)for(const k in body.wr)body.wr[k].length=0;body.pmx=mx;
- for(const w of[15,16,13,14]){const v=lm[w].visibility==null?1:lm[w].visibility;const h=body.wr[w];if(v<.3){h.length=0;continue;}
+ for(const w of[15,16,13,14]){const hp=body.hpt[w];const L=hp?hp:lm[w];const v=hp?1:(lm[w].visibility==null?1:lm[w].visibility);
+  // si cambia la fuente (mano ↔ muñeca del cuerpo) se reinicia, para no inventar velocidad
+  const src=hp?1:0;if(body.src&&body.src[w]!==src)body.wr[w].length=0;(body.src||(body.src={}))[w]=src;const h=body.wr[w];if(v<.3){h.length=0;continue;}
   // muñeca en unidades de "torso" (no importa si estás cerca o lejos de la cámara)
-  h.push({t,x:((1-lm[w].x)-mx)/I.torso,y:(lm[w].y-I.sy)/I.torso});while(h.length>2&&t-h[1].t>.09)h.shift();while(h.length&&t-h[0].t>.35)h.shift();
+  h.push({t,x:((1-L.x)-mx)/I.torso,y:(L.y-I.sy)/I.torso});while(h.length>2&&t-h[1].t>.09)h.shift();while(h.length&&t-h[0].t>.35)h.shift();
   // funciona con cámara lenta: compara con el cuadro de hace ~0,09 s o el anterior (hasta 0,35 s), no exige 2 cuadros en 0,12 s
   if(h.length>=2){const a=h[0],b=h[h.length-1],dt=b.t-a.t;if(dt>.025){const vx=(b.x-a.x)/dt,vy=(b.y-a.y)/dt,sp=Math.hypot(vx,vy);
    // sólo cuenta el golpe hacia adelante: la mano va hacia el centro del cuerpo o lo cruza (derecha/revés), o baja desde arriba de la cabeza (saque).
    // La preparación (la mano se aleja del cuerpo) no dispara.
    const fwd=(Math.abs(vx)>Math.abs(vy)*.5&&(vx*a.x<0||Math.sign(b.x)!==Math.sign(a.x)))||(vy>0&&a.y<-.2);
-   if(fwd&&(!best||sp>best.sp))best={sp,vx,vy};}}}
+   if(fwd&&(!best||sp>best.sp))best={sp,vx,vy,w};}}}
  body.sp=best?best.sp:0;
  // dos lecturas seguidas por encima del umbral (un salto aislado del detector no es un golpe)
  const hot=best&&best.sp>SW_TH&&best.sp<30;body.hot=hot?(body.hot||0)+1:0;
- if(hot&&(body.hot>=2||best.sp>SW_TH*2.2&&body.prevSp>SW_TH*.7)&&t-body.lastSwing>.4){body.lastSwing=t;if(window.__swLog)__swLog.push({vt:video&&video.currentTime,sp:best.sp,wall:t});const power=Math.max(0,Math.min(1,(best.sp-SW_TH)/6));userSwing(power,Math.sign(best.vx)*Math.min(1,Math.abs(best.vx)/8));}
+ if(hot&&(body.hot>=2||best.sp>SW_TH*2.2&&body.prevSp>SW_TH*.7)&&t-body.lastSwing>.4){body.lastSwing=t;noteSwingHand(best.w);body.swingWrist=body.wristSm;body.swingFlick=body.flick;body.swingAim=body.handOK?body.handDirX:0;body.swingHand=body.handOK;if(window.__swLog)__swLog.push({vt:video&&video.currentTime,sp:best.sp,wall:t});const power=Math.max(0,Math.min(1,(best.sp-SW_TH)/6));userSwing(power,Math.sign(best.vx)*Math.min(1,Math.abs(best.vx)/8));}
  body.prevSp=body.sp;}
 function camStep(){if(pose&&video&&video.readyState>=2){if(pose.worker)pose.send(video);}}
 function camLoop(){if(video&&video.requestVideoFrameCallback){const f=()=>{camStep();video.requestVideoFrameCallback(f);};video.requestVideoFrameCallback(f);}else{const f=()=>{camStep();requestAnimationFrame(f);};f();}}
 const cctx=$('cam').getContext('2d');
 function drawCam(){if(!video||!video.videoWidth)return;const c=$('cam');c.style.display='block';cctx.save();cctx.translate(c.width,0);cctx.scale(-1,1);cctx.drawImage(video,0,0,c.width,c.height);cctx.restore();
  if(body.lm){cctx.strokeStyle='#c8f03c';cctx.lineWidth=3;for(const [a,b] of[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24]]){cctx.beginPath();cctx.moveTo((1-body.lm[a].x)*c.width,body.lm[a].y*c.height);cctx.lineTo((1-body.lm[b].x)*c.width,body.lm[b].y*c.height);cctx.stroke();}}
- cctx.fillStyle='rgba(0,0,0,.5)';cctx.fillRect(0,c.height-14,c.width,14);const k=Math.min(1,body.sp/(SW_TH*2));cctx.fillStyle=body.sp>SW_TH?'#c8f03c':'#9ad1ff';cctx.fillRect(0,c.height-14,c.width*k,14);cctx.fillStyle='#fff';cctx.fillRect(c.width*.5,c.height-16,2,16);cctx.font='bold 16px sans-serif';cctx.fillText(fps+' fps · brazo',8,20);}
+ // manos: 21 puntos; la de la raqueta en amarillo, con el ángulo de la muñeca
+ const HC=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[0,17],[17,18],[18,19],[19,20]];
+ for(const h of body.hands){const rk=h.side===body.racket;cctx.strokeStyle=rk?'#ffd166':'#9ad1ff';cctx.lineWidth=2;cctx.beginPath();
+  for(const [a,b] of HC){cctx.moveTo((1-h.p[a].x)*c.width,h.p[a].y*c.height);cctx.lineTo((1-h.p[b].x)*c.width,h.p[b].y*c.height);}cctx.stroke();
+  cctx.fillStyle=rk?'#ffd166':'#9ad1ff';cctx.beginPath();cctx.arc((1-h.p[0].x)*c.width,h.p[0].y*c.height,5,0,7);cctx.fill();}
+ cctx.font='bold 14px sans-serif';cctx.fillStyle=body.handOK?'#ffd166':'rgba(255,255,255,.6)';
+ cctx.fillText(body.handOK?'muñeca '+Math.round(body.wristSm*57.3)+'°'+(body.flick>5?'  ¡latigazo!':''):(pose&&pose.hands?'mostrá la mano de la raqueta':'manos: sin detector'),8,40);
+ cctx.fillStyle='rgba(0,0,0,.5)';cctx.fillRect(0,c.height-14,c.width,14);const k=Math.min(1,body.sp/(SW_TH*2));cctx.fillStyle=body.sp>SW_TH?'#c8f03c':'#9ad1ff';cctx.fillRect(0,c.height-14,c.width*k,14);cctx.fillStyle='#fff';cctx.fillRect(c.width*.5,c.height-16,2,16);cctx.font='bold 16px sans-serif';cctx.fillText(fps+' fps · brazo'+(pose&&pose.mh?' · manos '+Math.round(pose.mh)+' ms':''),8,20);}
 let detP=null,detMsg='';
 function preload(){detP=makeWorkerDetector(onList,t=>detMsg=t);detP.catch(()=>{});}
 preload();
@@ -572,7 +609,7 @@ Promise.all([loader.loadAsync(BASE+'dev/examples/models/gltf/readyplayer.me.glb'
  P.pos.set(.8,0,HL+.25);A.pos.set(-2,0,-HL-.6);P.target.copy(P.pos);A.target.copy(A.pos);ball.p.set(.5,1,HL);
  let last=performance.now(),rN=0,rT=performance.now(),slow=0;function frame(n){const dt=Math.min(.033,(n-last)/1000);last=n;rN++;if(n-rT>1000){const f=rN*1000/(n-rT);rN=0;rT=n;window.__rfps=Math.round(f);if(f<45&&PR>.6&&!document.hidden){if(++slow>=2){PR=Math.max(.6,PR-.15);renderer.setPixelRatio(PR);resize();slow=0;}}else slow=0;}update(dt);if(M.state==='intro'){P.update(dt);A.update(dt);const t=n/4000;camera.position.set(Math.sin(t)*14,6,Math.cos(t)*18+4);camera.lookAt(0,.5,0);sky.position.copy(camera.position);}drawCam();
   // si el detector va lento, le dejamos más GPU: sombras a la mitad de frecuencia y menos resolución
-  const busy=pose&&pose.ms>30;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=!busy||(rN&1)===0;if(busy&&PR>1){PR=1;renderer.setPixelRatio(PR);resize();}
+  const busy=pose&&pose.ms>35;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=!busy||(rN&1)===0;if(busy&&PR>1){PR=1;renderer.setPixelRatio(PR);resize();}
   renderer.render(scene,camera);requestAnimationFrame(frame);}
  requestAnimationFrame(frame);
 }).catch(e=>{$('loading').textContent='No se pudo cargar: '+e.message;});
