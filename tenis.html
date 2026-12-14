@@ -245,50 +245,87 @@ function makeRacket(col){const g=new THREE.Group();const frame=new THREE.Mesh(ne
  const str=new THREE.Mesh(new THREE.CircleGeometry(.135,24),new THREE.MeshStandardMaterial({color:'#f5f5f5',transparent:true,opacity:.45,side:THREE.DoubleSide,roughness:.9}));str.scale.set(1,1.3,1);str.position.y=.47;g.add(str);
  const throat=new THREE.Mesh(new THREE.CylinderGeometry(.012,.012,.18,8),frame.material);throat.position.y=.23;g.add(throat);
  const grip=new THREE.Mesh(new THREE.CylinderGeometry(.017,.017,.2,8),new THREE.MeshStandardMaterial({color:'#222',roughness:.9}));grip.position.y=.05;g.add(grip);g.traverse(o=>o.castShadow=true);scene.add(g);return g;}
-// curvas del golpe: dirección del brazo y antebrazo (espacio del jugador: x derecha, y arriba, z adelante) + giro de hombros
+// ===== GOLPES MODELADOS CON DATOS DE BIOMECÁNICA =====
+// espacio del jugador: x derecha, y arriba, z adelante. hip/tr = giro de cadera y tronco (rad, + = hombros hacia la derecha)
+// lean = inclinación del tronco (+ adelante, - arqueado atrás), kn = flexión de rodillas (0..1), ua/fa = brazo/antebrazo, rk = raqueta, la = brazo izquierdo
+// Derecha: preparación (giro de hombros > giro de cadera = ángulo de separación), caída de la raqueta, descarga de cadera→tronco→brazo, terminación sobre el hombro
 const SW_K={
- fh:[[0,[.4,-.5,.4],[.25,-.2,.9],0,[-.3,-.5,.6]],[.35,[.85,0,-.45],[.45,.25,-.85],.95,[-.2,-.2,.9]],[.55,[.55,-.25,.8],[.15,-.05,1],0,[-.6,-.2,.5]],[.75,[-.35,.2,.85],[-.9,.35,.3],-.7,[-.5,-.6,-.1]],[1,[-.55,.6,.3],[-.5,.85,-.3],-.85,[-.4,-.7,-.2]]],
- bh:[[0,[.3,-.5,.4],[-.2,-.2,.9],0,[-.3,-.5,.6]],[.35,[-.45,-.25,.35],[-.9,.1,-.35],-.95,[-.5,-.3,.3]],[.55,[.15,-.3,.9],[.55,-.05,.9],0,[-.3,-.6,.4]],[.75,[.7,.2,.6],[.85,.5,.1],.6,[-.3,-.7,0]],[1,[.8,.6,.2],[.3,.9,-.3],.75,[-.2,-.8,-.1]]],
- sv:[[0,[.35,-.6,.3],[.1,-.3,.9],0,[-.3,-.6,.5]],[.4,[.7,.5,-.35],[-.2,1,-.45],.6,[0,1,.25]],[.55,[.2,1,.25],[.1,1,.35],0,[-.1,.3,.6]],[.8,[-.3,-.35,.9],[-.6,-.6,.5],-.5,[-.3,-.7,.2]],[1,[-.45,-.8,.3],[-.4,-.9,.1],-.4,[-.3,-.8,.1]]]};
+ fh:[{t:0,hip:0,tr:0,lean:.15,kn:.35,ua:[.35,-.7,.4],fa:[-.1,-.2,1],rk:[-.2,.35,1],la:[-.3,-.6,.6]},
+     {t:.25,hip:.7,tr:1.45,lean:.2,kn:.55,ua:[.6,-.15,-.15],fa:[.25,.45,-.6],rk:[.05,.85,-.5],la:[-.15,-.25,.95]},
+     {t:.42,hip:.55,tr:1.2,lean:.22,kn:.62,ua:[.7,-.4,-.4],fa:[.4,-.55,-.6],rk:[.35,-.85,-.35],la:[-.25,-.25,.9]},
+     {t:.55,hip:-.2,tr:0,lean:.18,kn:.28,ua:[.6,-.35,.75],fa:[.25,-.1,1],rk:[.15,0,1],la:[-.75,-.25,.25]},
+     {t:.7,hip:-.5,tr:-.65,lean:.12,kn:.22,ua:[-.1,.1,1],fa:[-.6,.4,.7],rk:[-.5,.7,.5],la:[-.6,-.45,-.1]},
+     {t:1,hip:-.6,tr:-1.15,lean:.1,kn:.3,ua:[-.6,.5,.4],fa:[-.4,.9,-.3],rk:[-.25,.45,-.9],la:[-.3,-.6,.1]}],
+ // revés a dos manos (la mano izquierda va con la derecha)
+ bh:[{t:0,hip:0,tr:0,lean:.15,kn:.35,ua:[.35,-.7,.4],fa:[-.1,-.2,1],rk:[-.2,.35,1],two:1},
+     {t:.25,hip:-.75,tr:-1.5,lean:.2,kn:.55,ua:[-.3,-.45,.35],fa:[-.85,.2,-.3],rk:[-.45,.75,-.5],two:1},
+     {t:.42,hip:-.6,tr:-1.25,lean:.22,kn:.62,ua:[-.35,-.55,.3],fa:[-.8,-.35,-.4],rk:[-.4,-.8,-.4],two:1},
+     {t:.55,hip:.15,tr:0,lean:.18,kn:.28,ua:[.15,-.4,.9],fa:[.35,-.1,.95],rk:[.25,0,1],two:1},
+     {t:.7,hip:.45,tr:.6,lean:.12,kn:.22,ua:[.5,.1,.85],fa:[.7,.45,.5],rk:[.55,.7,.4],two:1},
+     {t:1,hip:.55,tr:1.1,lean:.1,kn:.3,ua:[.6,.45,.4],fa:[.35,.9,-.3],rk:[.2,.5,-.9],two:1}],
+ // saque: posición de trofeo (rodillas ~65°, tronco arqueado ~25°), caída de la raqueta detrás de la espalda (rotación externa ~130°),
+ // impacto con el brazo arriba (elevación ~110°, codo ~30°) y salto, pronación y terminación cruzada
+ sv:[{t:0,hip:.9,tr:.9,lean:.05,kn:.15,ua:[.3,-.8,.3],fa:[0,-.3,1],rk:[0,.2,1],la:[-.2,-.5,.8]},
+     {t:.3,hip:.95,tr:1.2,lean:-.44,kn:.95,ua:[.9,.25,-.2],fa:[0,1,-.3],rk:[0,.9,-.4],la:[0,1,.15]},
+     {t:.47,hip:.5,tr:.8,lean:-.32,kn:.55,ua:[.8,.45,-.1],fa:[.2,-.7,-.5],rk:[.1,-.95,-.25],la:[-.2,.4,.6]},
+     {t:.58,hip:0,tr:.1,lean:.08,kn:0,ua:[.15,.95,.25],fa:[.05,.96,.3],rk:[0,1,.28],la:[-.4,-.5,.4],jump:.18},
+     {t:.75,hip:-.4,tr:-.4,lean:.3,kn:.25,ua:[-.2,.2,.9],fa:[-.5,-.4,.8],rk:[-.55,-.65,.55],la:[-.35,-.6,.2],jump:.08},
+     {t:1,hip:-.5,tr:-.6,lean:.25,kn:.45,ua:[-.5,-.6,.4],fa:[-.6,-.7,.1],rk:[-.3,-.9,-.2],la:[-.3,-.7,.1]}]};
 const ease=t=>t*t*(3-2*t);
-function swingPose(type,t){const K=SW_K[type];let i=0;while(i<K.length-2&&t>K[i+1][0])i++;const a=K[i],b=K[i+1];const k=ease(Math.max(0,Math.min(1,(t-a[0])/(b[0]-a[0]))));
- const L=(x,y)=>x.map((v,j)=>v+(y[j]-v)*k);return{ua:L(a[1],b[1]),fa:L(a[2],b[2]),tw:a[3]+(b[3]-a[3])*k,la:L(a[4],b[4])};}
+function swingPose(type,t){const K=SW_K[type];let i=0;while(i<K.length-2&&t>K[i+1].t)i++;const a=K[i],b=K[i+1];const k=ease(Math.max(0,Math.min(1,(t-a.t)/(b.t-a.t))));
+ const L=(x,y)=>x.map((v,j)=>v+(y[j]-v)*k),N=(x,y)=>(x||0)+((y||0)-(x||0))*k;
+ return{hip:N(a.hip,b.hip),tr:N(a.tr,b.tr),lean:N(a.lean,b.lean),kn:N(a.kn,b.kn),ua:L(a.ua,b.ua),fa:L(a.fa,b.fa),rk:L(a.rk,b.rk),la:a.la&&b.la?L(a.la,b.la):null,two:a.two,jump:N(a.jump,b.jump)};}
+const READY={hip:0,tr:0,lean:.18,kn:.4,ua:[.35,-.7,.4],fa:[-.1,-.2,1],rk:[-.2,.35,1],la:[-.3,-.6,.6],jump:0};
 class Player{
- constructor(gltf,name,face,isAI,tint){this.name=name;this.face=face;this.isAI=isAI;this.root=gltf.scene;scene.add(this.root);
-  this.root.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=false;o.frustumCulled=false;if(tint&&o.material&&/outfit|top|bottom|Wolf3D_Outfit/i.test(o.name+(o.material.name||''))){o.material=o.material.clone();o.material.color=new THREE.Color(tint);o.material.map&&(o.material.color=new THREE.Color(tint));}}});
-  this.root.updateMatrixWorld(true);this.rig=new Rig(this.root);const head=this.rig.b.Head.getWorldPosition(new THREE.Vector3());const s=1.62/head.y;this.root.scale.multiplyScalar(s);
-  this.pos=new THREE.Vector3(0,0,face<0?HL+.8:-HL-.8);this.vel=new THREE.Vector3();this.target=this.pos.clone();this.phase=0;this.swing=null;this.racket=makeRacket(isAI?'#e63946':'#1d3557');this.score={p:0,g:0};}
- // de espacio del jugador a mundo: face=-1 mira hacia -z (jugador de abajo), +1 hacia +z
+ constructor(gltf,name,face,isAI){this.name=name;this.face=face;this.isAI=isAI;this.root=gltf.scene;scene.add(this.root);
+  this.root.traverse(o=>{if(o.isMesh){o.castShadow=true;o.frustumCulled=false;}});
+  this.root.updateMatrixWorld(true);this.rig=new Rig(this.root);const head=this.rig.b.Head.getWorldPosition(new THREE.Vector3());this.root.scale.multiplyScalar(1.62/head.y);
+  this.pos=new THREE.Vector3(0,0,face<0?HL+.8:-HL-.8);this.vel=new THREE.Vector3();this.target=this.pos.clone();this.phase=0;this.swing=null;this.split=0;this.racket=makeRacket(isAI?'#e63946':'#1d3557');this.score={p:0,g:0};this.rkSm=null;}
  W(x,y,z){return new THREE.Vector3(-x*this.face,y,z*this.face);}
  contactPoint(type){const side=type==='bh'?-.62:.62;return this.pos.clone().add(this.W(side,1.0,.55));}
  startSwing(type,dur){this.swing={type,t:0,dur:dur||.55};}
+ splitStep(){if(!this.swing)this.split=.32;}
  update(dt){
-  // moverse hacia el objetivo con aceleración y velocidad máxima reales
   const to=v1.subVectors(this.target,this.pos);to.y=0;const d=to.length();const vmax=this.isAI?6.2:7;
-  const want=d>.05?to.multiplyScalar(Math.min(vmax,d*5)/d):to.set(0,0,0);this.vel.lerp(want,Math.min(1,dt*7));this.pos.addScaledVector(this.vel,dt);
+  // durante el golpe casi no se mueve (se planta para pegar)
+  const sw=this.swing&&this.swing.t>.2&&this.swing.t<.8?.25:1;
+  const want=d>.05?to.multiplyScalar(Math.min(vmax,d*5)*sw/d):to.set(0,0,0);this.vel.lerp(want,Math.min(1,dt*7));this.pos.addScaledVector(this.vel,dt);
   this.root.position.copy(this.pos);this.root.rotation.y=this.face<0?Math.PI:0;
   if(this.swing){this.swing.t+=dt/this.swing.dur;if(this.swing.t>=1)this.swing=null;}
+  if(this.split>0)this.split-=dt;
   this.pose(dt);}
- pose(dt){const R=this.rig;R.reset();const sp=this.vel.length(),k=Math.min(1,sp/5);this.phase+=dt*(4+sp*2.2);
-  // movimiento en espacio del jugador
+ pose(dt){const R=this.rig;R.reset();const sp=this.vel.length(),k=Math.min(1,sp/5);this.phase+=dt*(4+sp*2.4);
+  const s=this.swing?swingPose(this.swing.type,this.swing.t):READY;const sw=!!this.swing;
   const mv=new THREE.Vector3(-this.vel.x*this.face,0,this.vel.z*this.face);if(sp>.1)mv.normalize();
   const ph=this.phase,sn=Math.sin(ph);
-  this.root.position.y=-.06-.04*(1-k)+Math.abs(Math.sin(ph))*.05*k;
-  // piernas: posición de espera con rodillas flexionadas + carrera
+  // split step: saltito con las dos piernas cuando el rival le pega
+  const spl=this.split>0?Math.sin((1-this.split/.32)*Math.PI):0;
+  const kn=Math.min(1,s.kn+(sw?0:k*.15)+spl*.2);
+  this.root.position.y=-.03-kn*.13+Math.abs(Math.sin(ph))*.05*k*(sw?.2:1)+(s.jump||0)+spl*.1;
+  // cadera primero (cadena cinética: cadera → tronco → brazo)
+  R.rotWorld('Hips',UP,-s.hip*this.face*-1);
+  // piernas: rodillas flexionadas según la fase; corriendo, pasos (o desplazamiento lateral)
+  const lat=Math.abs(mv.x)>Math.abs(mv.z);
   for(const [up,lo,ft,sd,sg] of[['LeftUpLeg','LeftLeg','LeftFoot',-1,1],['RightUpLeg','RightLeg','RightFoot',1,-1]]){
-   const sw=sn*sg*.75*k;const th=this.W(sd*.28+mv.x*sw,-1,.42+mv.z*sw);const lift=Math.max(0,-sn*sg)*k;const sh=this.W(sd*.06-mv.x*lift*.8,-1,-.38-mv.z*lift*.9);R.aim(up,lo,th);R.aim(lo,ft,sh);}
-  // tronco: inclinado hacia adelante + giro del golpe
-  const s=this.swing?swingPose(this.swing.type,this.swing.t):null;
-  R.rotWorld('Spine',this.W(1,0,0),-.18-.1*k);
-  const tw=(s?s.tw:0)*this.face*-1;R.rotWorld('Spine',UP,tw*.35);R.rotWorld('Spine1',UP,tw*.4);R.rotWorld('Spine2',UP,tw*.4);
-  // brazos
-  if(s){R.aim('RightArm','RightForeArm',this.W(...s.ua));R.aim('RightForeArm','RightHand',this.W(...s.fa));R.aim('LeftArm','LeftForeArm',this.W(...s.la));R.aim('LeftForeArm','LeftHand',this.W(s.la[0]*.6+.3,s.la[1]*.5,s.la[2]+.3));}
-  else{const a=sn*.5*k;R.aim('RightArm','RightForeArm',this.W(.35,-.75,.35+a));R.aim('RightForeArm','RightHand',this.W(-.05,-.15,1));R.aim('LeftArm','LeftForeArm',this.W(-.3,-.7,.4-a));R.aim('LeftForeArm','LeftHand',this.W(.45,-.15,1));}
-  R.rotWorld('Head',this.W(1,0,0),.12);
-  // raqueta en la mano
-  const hand=R.b.RightHand.getWorldPosition(new THREE.Vector3()),fa=hand.clone().sub(R.b.RightForeArm.getWorldPosition(new THREE.Vector3())).normalize();
-  const dir=fa.clone().multiplyScalar(.75).add(s&&this.swing.t>.3&&this.swing.t<.7?this.W(s.ua[0]*.3,0,.4):this.W(0,.55,.2)).normalize();
-  this.racket.position.copy(hand).addScaledVector(dir,-.05);this.racket.quaternion.setFromUnitVectors(UP,dir);this.racket.rotateY(Math.PI/2);}
+   const stride=sn*sg*(lat?.45:.75)*k*(sw?.3:1);const wide=sd*(.25+spl*.12+(sw?.08:0));
+   const th=this.W(wide+mv.x*stride,-1,.2+kn*.55+mv.z*stride);const lift=Math.max(0,-sn*sg)*k*(sw?.3:1);
+   const sh=this.W(sd*.04-mv.x*lift*.7,-1,-.15-kn*.75-mv.z*lift*.9);R.aim(up,lo,th);R.aim(lo,ft,sh);}
+  // tronco: inclinación y giro (más que la cadera = ángulo de separación)
+  R.rotWorld('Spine',this.W(1,0,0),-(s.lean+k*.08));
+  const tw=(s.tr-s.hip)*this.face*-1;R.rotWorld('Spine',UP,tw*.3);R.rotWorld('Spine1',UP,tw*.35);R.rotWorld('Spine2',UP,tw*.35);
+  // brazo de la raqueta
+  const run=!sw?sn*.35*k:0;
+  R.aim('RightArm','RightForeArm',this.W(s.ua[0],s.ua[1],s.ua[2]+run));R.aim('RightForeArm','RightHand',this.W(...s.fa));
+  // brazo libre (o las dos manos en el revés)
+  if(s.two){const hand=R.b.RightHand.getWorldPosition(new THREE.Vector3());const sh=R.b.LeftArm.getWorldPosition(new THREE.Vector3());const dir=hand.clone().sub(sh);
+   const mid=sh.clone().add(dir.clone().multiplyScalar(.5)).add(this.W(0,-.12,0));R.aim('LeftArm','LeftForeArm',mid.sub(sh));const el=R.b.LeftForeArm.getWorldPosition(new THREE.Vector3());R.aim('LeftForeArm','LeftHand',hand.sub(el));}
+  else{const la=s.la||READY.la;R.aim('LeftArm','LeftForeArm',this.W(la[0],la[1],la[2]-run));R.aim('LeftForeArm','LeftHand',this.W(la[0]*.5+.35,la[1]*.6+.1,la[2]*.6+.4));}
+  R.rotWorld('Head',this.W(1,0,0),.15);
+  // raqueta: sigue su propia curva (la cabeza "se atrasa" y después látigo), suavizada
+  const hand=R.b.RightHand.getWorldPosition(new THREE.Vector3());const rk=this.W(...s.rk).normalize();
+  if(!this.rkSm)this.rkSm=rk.clone();this.rkSm.lerp(rk,Math.min(1,dt*(sw?28:10))).normalize();
+  const face=this.W(0,0,1);face.addScaledVector(this.rkSm,-face.dot(this.rkSm)).normalize();const xA=new THREE.Vector3().crossVectors(this.rkSm,face).normalize();
+  const m=new THREE.Matrix4().makeBasis(xA,this.rkSm,face);this.racket.quaternion.setFromRotationMatrix(m);this.racket.position.copy(hand).addScaledVector(this.rkSm,-.06);}
 }
 
 // ======================= SONIDO =======================
@@ -335,7 +372,7 @@ function doServe(srv,power,aim){// pegarle al saque en el punto más alto
  if(q<faultChance){tz=sideSign*(SVC+.3+Math.random()*.6);}
  const sp=srv===P?30+power*22:(M.second?32:40+Math.random()*10);const dist=Math.hypot(tx-ball.p.x,tz-ball.p.z);
  const v=solveShot(ball.p,tx,tz,dist/sp*1.12,M.second?.8:.25,.06);hitBall(srv,v,M.second?.8:.25,sp);ball.serve=true;sfx.hit(.9);}
-function hitBall(who,v,spin,kmh){$('help').textContent='';ball.v.copy(v);ball.spin=spin;ball.lastHit=who;ball.bounces=0;ball.netHit=false;ball.inPlay=true;ball.side=who.face<0?1:-1;
+function hitBall(who,v,spin,kmh){$('help').textContent='';(who===P?A:P).splitStep();ball.v.copy(v);ball.spin=spin;ball.lastHit=who;ball.bounces=0;ball.netHit=false;ball.inPlay=true;ball.side=who.face<0?1:-1;
  $('spd').textContent=Math.round(v.length()*3.6);M.state='rally';plan();}
 // después de cada golpe: el rival calcula dónde va a picar y corre a buscarla
 let plan_={};
@@ -432,6 +469,7 @@ function update(dt){const now=performance.now()/1000;M.stateT+=dt;
  // cámara de transmisión detrás del jugador
  const cp=new THREE.Vector3(P.pos.x*.55,3.4,P.pos.z+6.2),cl=new THREE.Vector3(P.pos.x*.25+ball.p.x*.1,.6,P.pos.z-13);
  if(!camInit){camPos.copy(cp);camLook.copy(cl);camInit=true;}camPos.lerp(cp,Math.min(1,dt*3));camLook.lerp(cl,Math.min(1,dt*3));camera.position.copy(camPos);camera.lookAt(camLook);
+ if(window.__camO){camera.position.copy(window.__camO.p);camera.lookAt(window.__camO.l);}
  sky.position.copy(camera.position);}
 
 // ======================= DETECCIÓN DEL GOLPE =======================
